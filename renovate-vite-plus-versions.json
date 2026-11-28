@@ -32,6 +32,7 @@
       "separateMajorMinor": false,
       "internalChecksFilter": "none",
       "prCreation": "not-pending",
+      "internalChecksAsSuccess": true,
       "overrideDatasource": "custom.vite-plus-component",
       "registryUrls": [
         "https://registry.npmjs.org/vite-plus"
@@ -41,13 +42,22 @@
       "groupSlug": "vite-plus-toolchain"
     },
     {
-      "description": "Move @effect/tsgo with the Vite+ toolchain: each tsgo release supports only the Oxlint versions current Vite+ bundles.",
+      "description": "Fold the whole Oxlint toolchain group into the Vite+ toolchain, with the same release-age handling: each tsgo release supports only the Oxlint versions current Vite+ bundles, and the shared lint configs name the rules that Oxlint ships.",
       "matchPackageNames": [
-        "@effect/tsgo"
+        "oxlint-tsgolint",
+        "@oxlint/*",
+        "@effect/tsgo",
+        "@uinaf/oxlint-config",
+        "@uinaf/oxlint-plugin-no-comments",
+        "@cloudflare/oxlint-config",
+        "@nkzw/oxlint-config"
       ],
       "groupName": "vite-plus toolchain",
       "groupSlug": "vite-plus-toolchain",
-      "separateMajorMinor": false
+      "separateMajorMinor": false,
+      "internalChecksFilter": "none",
+      "prCreation": "not-pending",
+      "internalChecksAsSuccess": true
     }
   ]
 }
