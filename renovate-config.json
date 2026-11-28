@@ -119,7 +119,7 @@
       "separateMajorMinor": false
     },
     {
-      "description": "Move Oxlint, its type-aware runner, @effect/tsgo and the shared lint configs together: each tsgo release supports only specific Oxlint versions, and the configs name the rules a given Oxlint ships. Repos on the renovate-vite-plus preset fold this group into the Vite+ toolchain, which bundles Oxlint.",
+      "description": "Move Oxlint, its type-aware runner, @effect/tsgo and the shared lint configs together: each tsgo release supports only specific Oxlint versions, and the configs name the rules a given Oxlint ships. Every member takes the base release-age handling, so @effect/tsgo drops the effect group's. Repos on the renovate-vite-plus preset fold this whole group into the Vite+ toolchain, which bundles Oxlint.",
       "matchPackageNames": [
         "oxlint",
         "oxlint-tsgolint",
@@ -132,7 +132,10 @@
       ],
       "groupName": "oxlint toolchain",
       "groupSlug": "oxlint-toolchain",
-      "separateMajorMinor": false
+      "separateMajorMinor": false,
+      "internalChecksFilter": "strict",
+      "prCreation": "immediate",
+      "internalChecksAsSuccess": false
     },
     {
       "description": "Pin Actions and images by digest on the initial run without waiting for release age",

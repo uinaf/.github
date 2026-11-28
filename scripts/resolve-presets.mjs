@@ -27,11 +27,45 @@ for (const file of files) {
   set(buildCacheKey("preset", `github>uinaf/.github:${basename(file, ".json")}`), config);
 }
 
+const lintToolchain = [
+  "oxlint",
+  "oxlint-tsgolint",
+  "@oxlint/plugins",
+  "@oxlint/darwin-arm64",
+  "@effect/tsgo",
+  "@uinaf/oxlint-config",
+  "@uinaf/oxlint-plugin-no-comments",
+  "@cloudflare/oxlint-config",
+  "@nkzw/oxlint-config",
+];
+const vitePlusToolchain = [
+  "vite-plus",
+  "@voidzero-dev/vite-plus-core",
+  "vitest",
+  "@vitest/coverage-v8",
+  "@vitest/coverage-istanbul",
+  "@vitest/browser-playwright",
+];
+const groupKeys = [
+  "groupName",
+  "groupSlug",
+  "separateMajorMinor",
+  "internalChecksFilter",
+  "prCreation",
+  "internalChecksAsSuccess",
+];
+
 let failed = false;
 for (const [file, input] of configs) {
   try {
     const { config } = await resolveConfigPresets(input);
-    if (file === "renovate-vite-plus.json") await checkVitePlus(config);
+    if (file === "renovate-config.json") {
+      await checkGroup(config, "oxlint toolchain", lintToolchain);
+    }
+    if (file === "renovate-vite-plus.json") {
+      await checkVitePlus(config);
+      await checkGroup(config, "vite-plus toolchain", [...vitePlusToolchain, ...lintToolchain]);
+    }
     console.log(`ok   ${file}`);
   } catch (error) {
     failed = true;
@@ -39,6 +73,39 @@ for (const [file, input] of configs) {
   }
 }
 process.exit(failed ? 1 : 0);
+
+async function checkGroup(preset, groupName, packageNames) {
+  const config = mergeChildConfig(getConfig(), preset);
+  const settings = new Map();
+  for (const packageName of packageNames) {
+    for (const updateType of ["patch", "minor", "major"]) {
+      const applied = await applyPackageRules(
+        await applyPackageRules({
+          ...config,
+          manager: "npm",
+          datasource: "npm",
+          packageName,
+          depName: packageName,
+        }).then((mapped) => ({ ...mapped, updateType })),
+      );
+      if (applied.groupName !== groupName) continue;
+      settings.set(
+        `${packageName} ${updateType}`,
+        JSON.stringify(Object.fromEntries(groupKeys.map((key) => [key, applied[key]]))),
+      );
+    }
+  }
+  const lintMembers = [...settings.keys()].filter((key) =>
+    lintToolchain.some((name) => key.startsWith(`${name} `)),
+  );
+  assert.equal(lintMembers.length, lintToolchain.length * 3, `${groupName} must hold every lint toolchain member`);
+  const distinct = new Set(settings.values());
+  assert.equal(
+    distinct.size,
+    1,
+    `${groupName} members disagree:\n${[...settings].map(([key, value]) => `${key} ${value}`).join("\n")}`,
+  );
+}
 
 async function checkVitePlus(preset) {
   const config = mergeChildConfig(getConfig(), preset);
