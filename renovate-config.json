@@ -164,7 +164,7 @@
       ]
     },
     {
-      "description": "First-party npm scopes skip the release age, matching the pnpm minimumReleaseAgeExclude in our workspaces. They keep the daily schedule: a grouped branch takes its schedule from its first member, and @-scoped names sort first. Third-party members of the same group still age.",
+      "description": "First-party npm scopes skip the release age, matching the pnpm minimumReleaseAgeExclude in our workspaces. A one-minute age, unlike none, still sets a passing release-age check (Renovate turns a zero age into none), so not-pending groups open the PR at once on branches whose CI runs only on PRs. They keep the daily schedule: a grouped branch takes its schedule from its first member, and @-scoped names sort first. Third-party members of the same group still age.",
       "matchDatasources": [
         "npm"
       ],
@@ -172,7 +172,7 @@
         "@uinaf/**",
         "@putdotio/**"
       ],
-      "minimumReleaseAge": null
+      "minimumReleaseAge": "1 minute"
     },
     {
       "description": "Digest moves stay manual in their own group and bypass release age because some datasources provide no timestamps",

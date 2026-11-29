@@ -112,9 +112,9 @@ async function checkGroup(preset, groupName, packageNames) {
 async function checkReleaseAge(preset) {
   const config = mergeChildConfig(getConfig(), preset);
   for (const [packageName, expected] of [
-    ["@uinaf/oxlint-config", null],
-    ["@uinaf/workspace-kit", null],
-    ["@putdotio/sdk", null],
+    ["@uinaf/oxlint-config", "1 minute"],
+    ["@uinaf/workspace-kit", "1 minute"],
+    ["@putdotio/sdk", "1 minute"],
     ["@uinafx/pkg", "1 day"],
     ["oxlint", "1 day"],
     ["effect", "1 day"],
