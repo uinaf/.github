@@ -5,6 +5,9 @@ out() { printf '%s=%s\n' "$1" "$2" >> "$GITHUB_OUTPUT"; }
 
 case "$EVENT" in
   push | workflow_dispatch) ;;
+  pull_request)
+    BEFORE="$BASE"
+    ;;
   *)
     echo "scan: nothing to do on $EVENT"
     out gitleaks false
@@ -22,7 +25,7 @@ git_auth() {
 shallow() { [ "$(git rev-parse --is-shallow-repository)" = true ]; }
 
 range=""
-if [ "$EVENT" = push ] && [[ "$BEFORE" =~ ^[0-9a-f]{40}$ ]] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ]; then
+if [ "$EVENT" != workflow_dispatch ] && [[ "$BEFORE" =~ ^[0-9a-f]{40}$ ]] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ]; then
   for _ in 1 2 3 4 5; do
     if git merge-base --is-ancestor "$BEFORE" HEAD 2>/dev/null; then
       range="$BEFORE..HEAD"

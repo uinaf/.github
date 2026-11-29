@@ -26,8 +26,9 @@ Add [`actions/scan`](.github/actions/scan/action.yml) as the last step of the
 caller's `verify` job, after a checkout. Public repositories rely on GitHub
 secret scanning unless they pass `gitleaks: true`.
 
-The scan covers each pushed range only if no newer run cancels it. Group the
-caller's `verify` runs like this:
+The scan checks each pull request against its base and covers each pushed
+range only if no newer run cancels it. Group the caller's `verify` runs like
+this:
 
 ```yaml
 concurrency:
