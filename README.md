@@ -58,6 +58,10 @@ Opt in to the shared [`renovate-config.json`](renovate-config.json):
 A repository without enforced required checks sets
 `"platformAutomerge": false`.
 
+The preset skips the release age for `@uinaf/*` and `@putdotio/*`. pnpm
+workspaces list the same scopes in `minimumReleaseAgeExclude`, or installs
+reject those updates for a day.
+
 Vite+ repositories with explicit Vitest, `@vitest/*`, `oxlint`, or
 `@oxlint/plugins` pins extend `github>uinaf/.github:renovate-vite-plus`
 instead. It derives component versions from the shared

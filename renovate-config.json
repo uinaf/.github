@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "uinaf shared Renovate policy: daily, one-day release age matching pnpm's default, patch and minor grouped and automerged after checks, weekly lockfile maintenance, majors as PRs that merge by hand, OSV alerts, digest pinning.",
+  "description": "uinaf shared Renovate policy: daily, one-day release age matching pnpm's default except for the @uinaf and @putdotio npm scopes, patch and minor grouped and automerged after checks, weekly lockfile maintenance, majors as PRs that merge by hand, OSV alerts, digest pinning.",
   "extends": [
     "config:recommended",
     ":semanticCommitTypeAll(deps)",
@@ -162,6 +162,17 @@
       "schedule": [
         "at any time"
       ]
+    },
+    {
+      "description": "First-party npm scopes skip the release age, matching the pnpm minimumReleaseAgeExclude in our workspaces. They keep the daily schedule: a grouped branch takes its schedule from its first member, and @-scoped names sort first. Third-party members of the same group still age.",
+      "matchDatasources": [
+        "npm"
+      ],
+      "matchPackageNames": [
+        "@uinaf/**",
+        "@putdotio/**"
+      ],
+      "minimumReleaseAge": null
     },
     {
       "description": "Digest moves stay manual in their own group and bypass release age because some datasources provide no timestamps",

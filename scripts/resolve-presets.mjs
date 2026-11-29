@@ -61,9 +61,11 @@ for (const [file, input] of configs) {
     const { config } = await resolveConfigPresets(input);
     if (file === "renovate-config.json") {
       await checkGroup(config, "oxlint toolchain", lintToolchain);
+      await checkReleaseAge(config);
     }
     if (file === "renovate-vite-plus.json") {
       await checkVitePlus(config);
+      await checkReleaseAge(config);
       await checkGroup(config, "vite-plus toolchain", [...vitePlusToolchain, ...lintToolchain]);
     }
     console.log(`ok   ${file}`);
@@ -105,6 +107,32 @@ async function checkGroup(preset, groupName, packageNames) {
     1,
     `${groupName} members disagree:\n${[...settings].map(([key, value]) => `${key} ${value}`).join("\n")}`,
   );
+}
+
+async function checkReleaseAge(preset) {
+  const config = mergeChildConfig(getConfig(), preset);
+  for (const [packageName, expected] of [
+    ["@uinaf/oxlint-config", null],
+    ["@uinaf/workspace-kit", null],
+    ["@putdotio/sdk", null],
+    ["@uinafx/pkg", "1 day"],
+    ["oxlint", "1 day"],
+    ["effect", "1 day"],
+    ["vite-plus", "1 day"],
+  ]) {
+    for (const updateType of ["patch", "minor", "major"]) {
+      const applied = await applyPackageRules(
+        await applyPackageRules({
+          ...config,
+          manager: "npm",
+          datasource: "npm",
+          packageName,
+          depName: packageName,
+        }).then((mapped) => ({ ...mapped, updateType })),
+      );
+      assert.equal(applied.minimumReleaseAge, expected, `${packageName} ${updateType} release age`);
+    }
+  }
 }
 
 async function checkVitePlus(preset) {
