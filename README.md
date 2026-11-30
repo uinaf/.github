@@ -39,9 +39,11 @@ concurrency:
 Release, publish, and deploy jobs in that workflow each take a job-level
 `release-${{ github.repository }}-main` group with `cancel-in-progress: false`
 and `queue: max`, and check out `github.sha`, as
-[`release-npm.yml`](.github/workflows/release-npm.yml) does. Actionlint
-1.7.12 rejects `queue`; scope an ignore to those files as
-[`.github/actionlint.yaml`](.github/actionlint.yaml) does. gh-setup's
+[`release-npm.yml`](.github/workflows/release-npm.yml) does. `actions/scan`
+passes `-ignore` flags to Actionlint 1.7.12 for `ubuntu-26.04`,
+`ubuntu-26.04-arm`, and `concurrency.queue` until a newer release knows them.
+Repositories that also run `actionlint` directly can mirror
+[`.github/actionlint.yaml`](.github/actionlint.yaml). gh-setup's
 [runner cost](https://github.com/uinaf/ffss/blob/main/skills/gh-setup/references/runner-cost.md)
 owns these rules.
 

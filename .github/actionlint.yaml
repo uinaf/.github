@@ -1,6 +1,7 @@
 self-hosted-runner:
   labels:
     - ubuntu-26.04
+    - ubuntu-26.04-arm
 paths:
   .github/workflows/release{,-npm}.yml:
     ignore:
