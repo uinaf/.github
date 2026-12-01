@@ -184,6 +184,13 @@
       "minimumReleaseAge": null
     },
     {
+      "description": "Lockfile maintenance has no release timestamps, so a release age keeps its check pending forever; pnpm already enforces its own release age when it writes the lockfile",
+      "matchUpdateTypes": [
+        "lockFileMaintenance"
+      ],
+      "minimumReleaseAge": null
+    },
+    {
       "description": "Majors open their own PRs without dashboard approval, so CI shows what breaks, and always merge by hand",
       "matchUpdateTypes": [
         "major"
