@@ -45,6 +45,7 @@
       "description": "Fold the whole Oxlint toolchain group into the Vite+ toolchain, with the same release-age handling: each tsgo release supports only the Oxlint versions current Vite+ bundles, and the shared lint configs name the rules that Oxlint ships.",
       "matchPackageNames": [
         "oxlint-tsgolint",
+        "tsrs",
         "@oxlint/*",
         "@effect/tsgo",
         "@uinaf/oxlint-config",

@@ -123,6 +123,7 @@
       "matchPackageNames": [
         "oxlint",
         "oxlint-tsgolint",
+        "tsrs",
         "@oxlint/*",
         "@effect/tsgo",
         "@uinaf/oxlint-config",
