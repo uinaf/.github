@@ -17,7 +17,6 @@ if (files.length === 0) {
   process.exit(2);
 }
 
-// Resolve our presets from this checkout so CI tests the proposed revision.
 init();
 GlobalConfig.set({ localDir: process.cwd() });
 const configs = new Map();
@@ -30,6 +29,7 @@ for (const file of files) {
 const lintToolchain = [
   "oxlint",
   "oxlint-tsgolint",
+  "tsrs",
   "@oxlint/plugins",
   "@oxlint/darwin-arm64",
   "@effect/tsgo",
