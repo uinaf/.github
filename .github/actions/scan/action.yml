@@ -44,8 +44,6 @@ runs:
       env:
         LOG_OPTS: ${{ steps.plan.outputs.log-opts }}
       run: |
-        # A checkout that borrows objects through alternates is unreadable in
-        # the container, so copy the borrowed objects into its own pack.
         if [ -n "${GIT_ALTERNATE_OBJECT_DIRECTORIES:-}" ] || [ -s "$(git rev-parse --git-path objects/info/alternates)" ]; then
           git repack -a -d -q
         fi
@@ -61,7 +59,7 @@ runs:
           "$gitleaks" git . --log-opts="$LOG_OPTS" --redact --no-banner --verbose 2>"$err" || { cat "$err" >&2; exit 1; }
         fi
         cat "$err" >&2
-        # Gitleaks exits 0 when git cannot read the history it was given.
+        # SAFETY: Gitleaks exits 0 when git cannot read the history it was given.
         if grep -q 'fatal:' "$err"; then
           echo "::error::Gitleaks could not read the scanned history"
           exit 1

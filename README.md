@@ -39,13 +39,10 @@ concurrency:
 Release, publish, and deploy jobs in that workflow each take a job-level
 `release-${{ github.repository }}-main` group with `cancel-in-progress: false`
 and `queue: max`, and check out `github.sha`, as
-[`release-npm.yml`](.github/workflows/release-npm.yml) does. `actions/scan`
-passes `-ignore` flags to Actionlint 1.7.12 for `ubuntu-26.04`,
-`ubuntu-26.04-arm`, and `concurrency.queue` until a newer release knows them.
-Repositories that also run `actionlint` directly can mirror
-[`.github/actionlint.yaml`](.github/actionlint.yaml). gh-setup's
-[runner cost](https://github.com/uinaf/ffss/blob/main/skills/gh-setup/references/runner-cost.md)
-owns these rules.
+[`release-npm.yml`](.github/workflows/release-npm.yml) does. See
+[`actions/scan`](.github/actions/scan/action.yml) for its Actionlint flags,
+and mirror [`.github/actionlint.yaml`](.github/actionlint.yaml) in
+repositories that run `actionlint` directly.
 
 ## Renovate
 
@@ -102,6 +99,12 @@ mise run verify          # changed workflows
 mise run --force verify  # before handoff
 npm run verify           # Renovate preset
 ```
+
+Land changes through a pull request so
+[`.github/workflows/verify.yml`](.github/workflows/verify.yml) runs the
+workflow and preset checks before
+[`.github/workflows/release.yml`](.github/workflows/release.yml) publishes a
+release.
 
 This README describes `main`; read the tagged commit for a given pin's
 contract.

@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# install.sh <tool> {<runner-arch> <owner/repo>@<tag> <asset> sha256:<hex>}...
-# Downloads the release asset pinned for $RUNNER_ARCH, checks its sha256, and
-# prints the path of <tool>. {version} in <asset> is the tag after its last v.
 set -euo pipefail
 
 tool=$1
