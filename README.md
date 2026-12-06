@@ -56,7 +56,8 @@ Opt in to the shared [`renovate-config.json`](renovate-config.json):
 ```
 
 A repository without enforced required checks sets
-`"platformAutomerge": false`.
+`"platformAutomerge": false`. A repository whose rules require up-to-date
+branches sets `"rebaseWhen": "behind-base-branch"`.
 
 The preset skips the release age for `@uinaf/*` and `@putdotio/*`. pnpm
 workspaces list the same scopes in `minimumReleaseAgeExclude`, or installs

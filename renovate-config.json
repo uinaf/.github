@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "uinaf shared Renovate policy: daily, one-day release age matching pnpm's default except for the @uinaf and @putdotio npm scopes, patch and minor grouped and automerged after checks, weekly lockfile maintenance, majors as PRs that merge by hand, OSV alerts, digest pinning.",
+  "description": "uinaf shared Renovate policy: daily, one-day release age matching pnpm's default except for the @uinaf and @putdotio npm scopes, patch and minor grouped and automerged after checks, branches rebased only on conflict, weekly lockfile maintenance, majors as PRs that merge by hand, OSV alerts, digest pinning.",
   "extends": [
     "config:recommended",
     ":semanticCommitTypeAll(deps)",
@@ -12,6 +12,7 @@
   "schedule": [
     "* 0-5 * * *"
   ],
+  "rebaseWhen": "conflicted",
   "minimumReleaseAge": "1 day",
   "internalChecksFilter": "strict",
   "dependencyDashboard": { "enabled": true },
