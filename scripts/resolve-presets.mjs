@@ -26,6 +26,14 @@ for (const file of files) {
   set(buildCacheKey("preset", `github>uinaf/.github:${basename(file, ".json")}`), config);
 }
 
+const effectGroup = [
+  "effect",
+  "@effect/platform-node",
+  "alchemy",
+  "@alchemy.run/cloudflare",
+  "@distilled.cloud/aws",
+  "@distilled.cloud/core",
+];
 const lintToolchain = [
   "oxlint",
   "oxlint-tsgolint",
@@ -59,6 +67,9 @@ let failed = false;
 for (const [file, input] of configs) {
   try {
     const { config } = await resolveConfigPresets(input);
+    if (file === "renovate-config.json" || file === "renovate-vite-plus.json") {
+      await checkGroup(config, "effect", effectGroup);
+    }
     if (file === "renovate-config.json") {
       await checkGroup(config, "oxlint toolchain", lintToolchain);
       await checkReleaseAge(config);
@@ -66,7 +77,7 @@ for (const [file, input] of configs) {
     if (file === "renovate-vite-plus.json") {
       await checkVitePlus(config);
       await checkReleaseAge(config);
-      await checkGroup(config, "vite-plus toolchain", [...vitePlusToolchain, ...lintToolchain]);
+      await checkGroup(config, "vite-plus toolchain", [...vitePlusToolchain, ...lintToolchain], lintToolchain);
     }
     console.log(`ok   ${file}`);
   } catch (error) {
@@ -76,7 +87,7 @@ for (const [file, input] of configs) {
 }
 process.exit(failed ? 1 : 0);
 
-async function checkGroup(preset, groupName, packageNames) {
+async function checkGroup(preset, groupName, packageNames, required = packageNames) {
   const config = mergeChildConfig(getConfig(), preset);
   const settings = new Map();
   for (const packageName of packageNames) {
@@ -90,6 +101,9 @@ async function checkGroup(preset, groupName, packageNames) {
           depName: packageName,
         }).then((mapped) => ({ ...mapped, updateType })),
       );
+      if (required.includes(packageName)) {
+        assert.equal(applied.groupName, groupName, `${packageName} ${updateType} group`);
+      }
       if (applied.groupName !== groupName) continue;
       settings.set(
         `${packageName} ${updateType}`,
@@ -97,10 +111,6 @@ async function checkGroup(preset, groupName, packageNames) {
       );
     }
   }
-  const lintMembers = [...settings.keys()].filter((key) =>
-    lintToolchain.some((name) => key.startsWith(`${name} `)),
-  );
-  assert.equal(lintMembers.length, lintToolchain.length * 3, `${groupName} must hold every lint toolchain member`);
   const distinct = new Set(settings.values());
   assert.equal(
     distinct.size,
@@ -118,6 +128,7 @@ async function checkReleaseAge(preset) {
     ["@uinafx/pkg", "1 day"],
     ["oxlint", "1 day"],
     ["effect", "1 day"],
+    ["@distilled.cloud/aws", "1 day"],
     ["vite-plus", "1 day"],
   ]) {
     for (const updateType of ["patch", "minor", "major"]) {

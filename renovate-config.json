@@ -104,14 +104,15 @@
       "separateMajorMinor": false
     },
     {
-      "description": "Update Effect, its packages, and the frameworks pinned to one Effect version (foldkit, alchemy) together, since any one alone loads a second Effect; select no partially aged releases, and open the PR only once every member has aged, so pnpm's release-age check never fails it; the passed release-age check counts as success on branches whose CI runs only on PRs. Majors in the group still merge by hand.",
+      "description": "Update Effect, Foldkit, Alchemy and Distilled together to keep their Effect peers compatible. Wait for every update to meet its release age before opening the PR. Count passing internal checks on branches where CI runs only on PRs. Majors still merge by hand.",
       "matchPackageNames": [
         "effect",
         "@effect/*",
         "foldkit",
         "@foldkit/*",
         "alchemy",
-        "@alchemy.run/*"
+        "@alchemy.run/*",
+        "@distilled.cloud/*"
       ],
       "groupName": "effect",
       "internalChecksFilter": "none",
