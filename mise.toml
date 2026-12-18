@@ -1,5 +1,6 @@
 [tools]
 actionlint = "1.7.12"
+node = "26.15.1"
 "pipx:zizmor" = "1.33.1"
 
 [tasks.verify-pins]
