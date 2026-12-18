@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "uinaf shared Renovate policy: daily, one-day release age matching pnpm's default except for the @uinaf and @putdotio npm scopes, patch and minor grouped and automerged after checks, branches rebased only on conflict, weekly lockfile maintenance, majors as PRs that merge by hand, OSV alerts, digest pinning.",
+  "description": "uinaf shared Renovate policy: daily, one-day release age matching pnpm's default except for the @uinaf and @putdotio npm scopes and runtime patch and minor releases, which open at once, patch and minor grouped and automerged after checks, branches rebased only on conflict, weekly lockfile maintenance, majors as PRs that merge by hand, OSV alerts, digest pinning.",
   "extends": [
     "config:recommended",
     ":semanticCommitTypeAll(deps)",
@@ -90,6 +90,22 @@
         "major"
       ],
       "groupName": "{{depName}} runtime"
+    },
+    {
+      "description": "Runtime patch and minor releases carry security fixes, so they skip the release age and the schedule and open before other PRs",
+      "matchDepNames": [
+        "python",
+        "node"
+      ],
+      "matchUpdateTypes": [
+        "patch",
+        "minor"
+      ],
+      "minimumReleaseAge": null,
+      "schedule": [
+        "at any time"
+      ],
+      "prPriority": 10
     },
     {
       "description": "Keep Vite+ and its Vite core together, and open the PR only once every member has aged, so pnpm's release-age check never fails it; the passed release-age check counts as success on branches whose CI runs only on PRs. Consumers with explicit Vitest pins use the renovate-vite-plus preset.",
