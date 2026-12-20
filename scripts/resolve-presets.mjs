@@ -67,14 +67,15 @@ let failed = false;
 for (const [file, input] of configs) {
   try {
     const { config } = await resolveConfigPresets(input);
-    if (file === "renovate-config.json" || file === "renovate-vite-plus.json") {
+    const preset = basename(file);
+    if (preset === "renovate-config.json" || preset === "renovate-vite-plus.json") {
       await checkGroup(config, "effect", effectGroup);
     }
-    if (file === "renovate-config.json") {
+    if (preset === "renovate-config.json") {
       await checkGroup(config, "oxlint toolchain", lintToolchain);
       await checkReleaseAge(config);
     }
-    if (file === "renovate-vite-plus.json") {
+    if (preset === "renovate-vite-plus.json") {
       await checkVitePlus(config);
       await checkReleaseAge(config);
       await checkGroup(config, "vite-plus toolchain", [...vitePlusToolchain, ...lintToolchain], lintToolchain);
