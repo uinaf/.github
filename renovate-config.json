@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "uinaf shared Renovate policy: daily, one-day release age matching pnpm's default except for the @uinaf and @putdotio npm scopes and runtime patch and minor releases, which open at once, patch and minor grouped and automerged after checks, branches rebased only on conflict, weekly lockfile maintenance, majors as PRs that merge by hand, OSV alerts, digest pinning.",
+  "description": "uinaf shared Renovate policy: daily, with the Vite+ and Oxlint toolchain groups at any time, one-day release age matching pnpm's default except for the @uinaf and @putdotio npm scopes and runtime patch and minor releases, which open at once, patch and minor grouped and automerged after checks, branches rebased only on conflict, weekly lockfile maintenance, majors as PRs that merge by hand, OSV alerts, digest pinning.",
   "extends": [
     "config:recommended",
     ":semanticCommitTypeAll(deps)",
@@ -124,12 +124,15 @@
       ]
     },
     {
-      "description": "Keep Vite+ and its Vite core together, and open the PR only once every member has aged, so pnpm's release-age check never fails it; the passed release-age check counts as success on branches whose CI runs only on PRs. Consumers with explicit Vitest pins use the renovate-vite-plus preset.",
+      "description": "Keep Vite+ and its Vite core together, and open the PR only once every member has aged, so pnpm's release-age check never fails it; the passed release-age check counts as success on branches whose CI runs only on PRs. Renovate opens a not-pending PR one run after it pushes the branch, so every member runs at any time. Consumers with explicit Vitest pins use the renovate-vite-plus preset.",
       "matchPackageNames": [
         "vite-plus",
         "@voidzero-dev/vite-plus-core"
       ],
       "groupName": "vite-plus toolchain",
+      "schedule": [
+        "at any time"
+      ],
       "internalChecksFilter": "none",
       "prCreation": "not-pending",
       "internalChecksAsSuccess": true,
@@ -167,6 +170,9 @@
       ],
       "groupName": "oxlint toolchain",
       "groupSlug": "oxlint-toolchain",
+      "schedule": [
+        "at any time"
+      ],
       "separateMajorMinor": false,
       "internalChecksFilter": "strict",
       "prCreation": "immediate",
@@ -199,7 +205,7 @@
       ]
     },
     {
-      "description": "First-party npm scopes skip the release age, matching the pnpm minimumReleaseAgeExclude in our workspaces. A one-minute age, unlike none, still sets a passing release-age check (Renovate turns a zero age into none), so not-pending groups open the PR at once on branches whose CI runs only on PRs. They keep the daily schedule: a grouped branch takes its schedule from its first member, and @-scoped names sort first. Third-party members of the same group still age.",
+      "description": "First-party npm scopes skip the release age, matching the pnpm minimumReleaseAgeExclude in our workspaces. A one-minute age, unlike none, still sets a passing release-age check (Renovate turns a zero age into none), so not-pending groups open the PR at once on branches whose CI runs only on PRs. Outside the toolchain groups they keep the daily schedule: a grouped branch takes its schedule from its first member, and @-scoped names sort first. Third-party members of the same group still age.",
       "matchDatasources": [
         "npm"
       ],

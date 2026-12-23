@@ -46,9 +46,9 @@ const lintToolchain = [
   "@cloudflare/oxlint-config",
   "@nkzw/oxlint-config",
 ];
+const vitePlusCore = ["vite-plus", "@voidzero-dev/vite-plus-core"];
 const vitePlusToolchain = [
-  "vite-plus",
-  "@voidzero-dev/vite-plus-core",
+  ...vitePlusCore,
   "vitest",
   "@vitest/coverage-v8",
   "@vitest/coverage-istanbul",
@@ -61,6 +61,7 @@ const groupKeys = [
   "internalChecksFilter",
   "prCreation",
   "internalChecksAsSuccess",
+  "schedule",
 ];
 
 let failed = false;
@@ -73,6 +74,7 @@ for (const [file, input] of configs) {
     }
     if (preset === "renovate-config.json") {
       await checkGroup(config, "oxlint toolchain", lintToolchain);
+      await checkGroup(config, "vite-plus toolchain", vitePlusCore);
       await checkReleaseAge(config);
     }
     if (preset === "renovate-vite-plus.json") {
@@ -106,6 +108,9 @@ async function checkGroup(preset, groupName, packageNames, required = packageNam
         assert.equal(applied.groupName, groupName, `${packageName} ${updateType} group`);
       }
       if (applied.groupName !== groupName) continue;
+      if (groupName.endsWith(" toolchain")) {
+        assert.deepEqual(applied.schedule, ["at any time"], `${packageName} ${updateType} schedule`);
+      }
       settings.set(
         `${packageName} ${updateType}`,
         JSON.stringify(Object.fromEntries(groupKeys.map((key) => [key, applied[key]]))),

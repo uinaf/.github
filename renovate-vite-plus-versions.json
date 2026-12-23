@@ -29,6 +29,9 @@
         "@oxlint/plugins"
       ],
       "groupName": "vite-plus toolchain",
+      "schedule": [
+        "at any time"
+      ],
       "separateMajorMinor": false,
       "internalChecksFilter": "none",
       "prCreation": "not-pending",
@@ -54,6 +57,9 @@
         "@nkzw/oxlint-config"
       ],
       "groupName": "vite-plus toolchain",
+      "schedule": [
+        "at any time"
+      ],
       "groupSlug": "vite-plus-toolchain",
       "separateMajorMinor": false,
       "internalChecksFilter": "none",
