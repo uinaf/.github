@@ -20,7 +20,8 @@ identity="$(jq -r --arg team "($TEAM_ID)" '
 ' <<<"$IDENTITIES")"
 [[ -n "$identity" ]] || fail "Expected exactly one Developer ID Application identity for team $TEAM_ID"
 
-codesign --force --sign "$identity" --identifier "$IDENTIFIER" --options runtime --timestamp "$BINARY"
+codesign --force --sign "$identity" --identifier "$IDENTIFIER" --options runtime \
+  --preserve-metadata=entitlements --timestamp "$BINARY"
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT

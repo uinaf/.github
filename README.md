@@ -109,6 +109,8 @@ fails unless Apple's ticket verifies. App bundles are not supported.
 - Sign in a separate macOS job that never runs build output, then create the
   archive and checksums from the signed file.
 - Keep `identifier` stable across releases. macOS ties granted permissions to it.
+- A binary that needs entitlements, such as JIT, embeds them with an ad-hoc
+  signature first. The action keeps them.
 - Attest the final archives on every platform with
   [`actions/attest`](https://github.com/actions/attest).
 
