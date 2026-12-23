@@ -1,10 +1,10 @@
 name: Sign macOS binary
 description: >-
   Sign a standalone macOS executable in place with a Developer ID Application
-  certificate, notarize it, and verify the result. Apple cannot staple a
-  ticket to a standalone executable, so Gatekeeper looks it up online. Run it
-  on a macOS runner, in a job that does not execute build output, before
-  archives and checksums are created. App bundles are not supported.
+  certificate and notarize it, on a Linux runner. Entitlements in the existing
+  signature are kept. Run it in a job that does not execute build output,
+  before archives and checksums are created, then check the result on macOS.
+  App bundles are not supported.
 inputs:
   path:
     description: Path to the executable to sign in place.
@@ -18,9 +18,6 @@ inputs:
   certificate-password:
     description: Password of the PKCS#12 file.
     required: true
-  team-id:
-    description: Apple team ID the certificate must belong to.
-    required: true
   notary-key-p8-base64:
     description: App Store Connect API key, as base64.
     required: true
@@ -33,20 +30,14 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Import the certificate
-      id: certificate
-      uses: Apple-Actions/import-codesign-certs@288b8ec97b82c66b6f2a6baaf7acc8dfbcbe331c # v7.2.0
-      with:
-        p12-file-base64: ${{ inputs.certificate-p12-base64 }}
-        p12-password: ${{ inputs.certificate-password }}
-    - name: Sign, notarize, and verify
+    - name: Sign and notarize
       shell: bash
       env:
         BINARY: ${{ inputs.path }}
         IDENTIFIER: ${{ inputs.identifier }}
-        IDENTITIES: ${{ steps.certificate.outputs.identities }}
-        TEAM_ID: ${{ inputs.team-id }}
-        NOTARY_KEY_P8_BASE64: ${{ inputs.notary-key-p8-base64 }}
-        NOTARY_KEY_ID: ${{ inputs.notary-key-id }}
-        NOTARY_ISSUER_ID: ${{ inputs.notary-issuer-id }}
+        QUILL_SIGN_P12: ${{ inputs.certificate-p12-base64 }}
+        QUILL_SIGN_PASSWORD: ${{ inputs.certificate-password }}
+        QUILL_NOTARY_KEY: ${{ inputs.notary-key-p8-base64 }}
+        QUILL_NOTARY_KEY_ID: ${{ inputs.notary-key-id }}
+        QUILL_NOTARY_ISSUER: ${{ inputs.notary-issuer-id }}
       run: '"$GITHUB_ACTION_PATH/sign.sh"'

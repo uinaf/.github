@@ -18,9 +18,10 @@
     },
     {
       "customType": "regex",
-      "description": "sha256-pinned release archives the scan action downloads on macOS, one per runner architecture",
+      "description": "sha256-pinned release archives the scan and sign-macos actions download, one per runner architecture",
       "managerFilePatterns": [
-        "/^\\.github/actions/scan/action\\.yml$/"
+        "/^\\.github/actions/scan/action\\.yml$/",
+        "/^\\.github/actions/sign-macos/sign\\.sh$/"
       ],
       "matchStrings": [
         "(?<depName>[\\w.-]+/[\\w.-]+)@(?<currentValue>v[^\\s']+) '[^']+' sha256:(?<currentDigest>[a-f0-9]{64})"
@@ -41,6 +42,13 @@
     }
   ],
   "packageRules": [
+    {
+      "description": "Quill holds the signing key and no check here signs with it, so a person merges its updates",
+      "matchPackageNames": [
+        "anchore/quill"
+      ],
+      "automerge": false
+    },
     {
       "description": "Gitleaks pins move in one PR on one release age: verify fails when a scanner's image, macOS archives, and mise pin disagree",
       "matchPackageNames": [
