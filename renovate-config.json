@@ -108,6 +108,22 @@
       "prPriority": 10
     },
     {
+      "description": "Blood releases are immutable and arrive almost daily, and each one can refuse older pins, so patch and minor releases open at once in their own PR",
+      "matchPackageNames": [
+        "anomalyco/blood",
+        "github:anomalyco/blood"
+      ],
+      "matchUpdateTypes": [
+        "patch",
+        "minor"
+      ],
+      "groupName": "blood",
+      "minimumReleaseAge": null,
+      "schedule": [
+        "at any time"
+      ]
+    },
+    {
       "description": "Keep Vite+ and its Vite core together, and open the PR only once every member has aged, so pnpm's release-age check never fails it; the passed release-age check counts as success on branches whose CI runs only on PRs. Consumers with explicit Vitest pins use the renovate-vite-plus preset.",
       "matchPackageNames": [
         "vite-plus",
