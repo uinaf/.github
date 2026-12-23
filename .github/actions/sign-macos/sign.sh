@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+fail() {
+  echo "::error::$1" >&2
+  exit 1
+}
+
+[[ "$RUNNER_OS" == Linux ]] || fail "This action runs on Linux"
+for name in QUILL_SIGN_P12 QUILL_SIGN_PASSWORD QUILL_NOTARY_KEY QUILL_NOTARY_KEY_ID QUILL_NOTARY_ISSUER; do
+  [[ -n "${!name:-}" ]] || fail "$name is empty"
+done
+[[ "$IDENTIFIER" =~ ^[A-Za-z0-9.-]+$ ]] || fail "The identifier is not valid"
+[[ -f "$BINARY" && ! -L "$BINARY" ]] || fail "$BINARY is not a regular file"
+
+quill="$("$(dirname "${BASH_SOURCE[0]}")/../scan/install.sh" quill \
+  X64 anchore/quill@v0.7.1 'quill_{version}_linux_amd64.tar.gz' sha256:e58c6f86378a22507c1123e24412afd4ee2d3bb32ebd94d6059827dc0c1b3fbf \
+  ARM64 anchore/quill@v0.7.1 'quill_{version}_linux_arm64.tar.gz' sha256:b3d5bbc006f1aa0387e06349db1a988597ce348913e6e8d38d4bfb34cc93e78d)"
+
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+"$quill" describe "$BINARY" -o json -q >"$work/before.json" || fail "$BINARY is not a macOS executable"
+jq '[.[].superBlob.entitlements.entitlements // ""] | unique' "$work/before.json" >"$work/entitlements.json"
+[[ "$(jq length "$work/entitlements.json")" == 1 ]] || fail "The architectures in $BINARY have different entitlements"
+options=()
+if [[ "$(jq -r '.[0]' "$work/entitlements.json")" != "" ]]; then
+  jq -r '.[0]' "$work/entitlements.json" >"$work/entitlements.plist"
+  options=(--entitlements "$work/entitlements.plist")
+fi
+
+"$quill" sign-and-notarize "$BINARY" --identity "$IDENTIFIER" "${options[@]}" -v
+echo "Signed and notarized $BINARY as $IDENTIFIER"

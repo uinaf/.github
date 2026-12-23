@@ -1,0 +1,43 @@
+name: Sign macOS binary
+description: >-
+  Sign a standalone macOS executable in place with a Developer ID Application
+  certificate and notarize it, on a Linux runner. Entitlements in the existing
+  signature are kept. Run it in a job that does not execute build output,
+  before archives and checksums are created, then check the result on macOS.
+  App bundles are not supported.
+inputs:
+  path:
+    description: Path to the executable to sign in place.
+    required: true
+  identifier:
+    description: Stable code signing identifier, e.g. dev.uinaf.recall.
+    required: true
+  certificate-p12-base64:
+    description: Developer ID Application certificate and key, as base64 PKCS#12.
+    required: true
+  certificate-password:
+    description: Password of the PKCS#12 file.
+    required: true
+  notary-key-p8-base64:
+    description: App Store Connect API key, as base64.
+    required: true
+  notary-key-id:
+    description: App Store Connect API key ID.
+    required: true
+  notary-issuer-id:
+    description: App Store Connect issuer ID.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Sign and notarize
+      shell: bash
+      env:
+        BINARY: ${{ inputs.path }}
+        IDENTIFIER: ${{ inputs.identifier }}
+        QUILL_SIGN_P12: ${{ inputs.certificate-p12-base64 }}
+        QUILL_SIGN_PASSWORD: ${{ inputs.certificate-password }}
+        QUILL_NOTARY_KEY: ${{ inputs.notary-key-p8-base64 }}
+        QUILL_NOTARY_KEY_ID: ${{ inputs.notary-key-id }}
+        QUILL_NOTARY_ISSUER: ${{ inputs.notary-issuer-id }}
+      run: '"$GITHUB_ACTION_PATH/sign.sh"'
