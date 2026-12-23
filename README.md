@@ -112,7 +112,8 @@ supported.
 - A binary that needs entitlements, such as JIT, embeds them with an ad-hoc
   signature first. The action keeps them.
 - Check the signed file in the macOS job that tests the release:
-  `codesign --verify --strict --check-notarization -R=notarized dist/tool`.
+  `codesign --verify --strict -vv --check-notarization -R=notarized dist/tool`.
+  Without `-vv`, `codesign` accepts a broken designated requirement.
 - Attest the final archives on every platform with
   [`actions/attest`](https://github.com/actions/attest).
 
