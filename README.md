@@ -86,6 +86,32 @@ release:
 - The caller's `release` Environment holds the `UINAF_CI_APP_CLIENT_ID`
   variable and the `UINAF_CI_APP_PRIVATE_KEY` secret.
 
+## Sign a macOS binary
+
+[`actions/sign-macos`](.github/actions/sign-macos/action.yml) signs a
+standalone executable in place with the uinaf Developer ID, notarizes it, and
+fails unless Apple's ticket verifies. App bundles are not supported.
+
+```yaml
+- uses: uinaf/.github/.github/actions/sign-macos@<sha> # vX.Y.Z
+  with:
+    path: dist/tool
+    identifier: dev.uinaf.tool
+    certificate-p12-base64: ${{ secrets.APPLE_DEVELOPER_ID_CERTIFICATE_P12_BASE64 }}
+    certificate-password: ${{ secrets.APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD }}
+    team-id: ${{ vars.APPLE_TEAM_ID }}
+    notary-key-p8-base64: ${{ secrets.APPLE_NOTARY_API_KEY_P8_BASE64 }}
+    notary-key-id: ${{ vars.APPLE_NOTARY_API_KEY_ID }}
+    notary-issuer-id: ${{ vars.APPLE_NOTARY_API_ISSUER_ID }}
+```
+
+- Keep the secrets and variables in the caller's `release` Environment.
+- Sign in a separate macOS job that never runs build output, then create the
+  archive and checksums from the signed file.
+- Keep `identifier` stable across releases. macOS ties granted permissions to it.
+- Attest the final archives on every platform with
+  [`actions/attest`](https://github.com/actions/attest).
+
 ## Changed paths
 
 [`actions/changes`](.github/actions/changes/action.yml) takes inline filters
