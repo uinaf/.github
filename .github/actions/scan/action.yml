@@ -39,6 +39,7 @@ runs:
         TOKEN: ${{ inputs.token }}
       run: '"$GITHUB_ACTION_PATH/plan.sh"'
     - name: Scan secrets with Gitleaks
+      id: gitleaks
       if: ${{ steps.plan.outputs.gitleaks == 'true' }}
       shell: bash
       env:
@@ -64,8 +65,9 @@ runs:
           echo "::error::Gitleaks could not read the scanned history"
           exit 1
         fi
+    # SAFETY: Actionlint and Zizmor quote flagged lines, which can hold the secret Gitleaks redacted.
     - name: Lint workflows with Actionlint
-      if: ${{ !cancelled() && steps.plan.outputs.workflows == 'true' }}
+      if: ${{ !cancelled() && steps.gitleaks.outcome != 'failure' && steps.plan.outputs.workflows == 'true' }}
       shell: bash
       run: |
         actionlint_args=(
@@ -94,7 +96,7 @@ runs:
           "$actionlint" "${actionlint_args[@]}" -shellcheck="$shellcheck" -pyflakes="python3 '$pyflakes/bin/pyflakes'"
         fi
     - name: Audit workflows with Zizmor
-      if: ${{ !cancelled() && steps.plan.outputs.workflows == 'true' }}
+      if: ${{ !cancelled() && steps.gitleaks.outcome != 'failure' && steps.plan.outputs.workflows == 'true' }}
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.token }}
