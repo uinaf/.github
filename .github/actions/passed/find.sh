@@ -32,6 +32,7 @@ run="$(jq -c 'first(.workflow_runs | sort_by(.run_number) | reverse | .[]) | {id
 [ "$(jq -r .tree <<< "$run")" = "$TREE" ] || none "the pull request had other files"
 
 results="$(api "actions/runs/$(jq -r .id <<< "$run")/jobs?per_page=100")"
+[ "$(jq '.total_count == (.jobs | length)' <<< "$results")" = true ] || none "the run has more jobs than one page lists"
 jobs="$(jq -c '[.jobs | group_by(.name)[] | select(all(.conclusion == "success")) | .[0].name]' <<< "$results")"
 url="$(jq -r .html_url <<< "$run")"
 echo "passed: $jobs in $url"

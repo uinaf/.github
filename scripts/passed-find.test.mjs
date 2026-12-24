@@ -28,7 +28,7 @@ const paths = {
 };
 const pull = (change = {}) => ({ merge_commit_sha: sha, base: { ref: "main" }, head: { sha: head, repo: { full_name: repository } }, ...change });
 const run = (change = {}) => ({ id: 1, run_number: 1, html_url: "https://example.com/runs/1", head_commit: { tree_id: tree }, ...change });
-const jobs = (...results) => ({ jobs: results.map(([name, conclusion]) => ({ name, conclusion })) });
+const jobs = (...results) => ({ total_count: results.length, jobs: results.map(([name, conclusion]) => ({ name, conclusion })) });
 const merged = {
   [paths.pulls]: [pull()],
   [paths.compare]: { behind_by: 0 },
@@ -92,6 +92,7 @@ for (const [name, api, env] of [
   ["a deleted fork", { [paths.pulls]: [pull({ head: { sha: head, repo: null } })] }],
   ["a pull request behind its base", { [paths.compare]: { behind_by: 1 } }],
   ["a pull request without a run", { [paths.runs]: { workflow_runs: [] } }],
+  ["a run with more jobs than one page", { [paths.jobs]: { ...jobs(["verify", "success"]), total_count: 101 } }],
   ["other files", { [paths.runs]: { workflow_runs: [run({ head_commit: { tree_id: "e".repeat(40) } })] } }],
 ]) {
   test(`lists nothing and does not warn for ${name}`, () => {
