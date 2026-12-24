@@ -124,6 +124,32 @@ and returns matched names as a JSON array. Private callers set
 `full-history: "true"`. Map names to job outputs with
 `contains(fromJSON(...), 'name')` so `if:` conditions stay boolean.
 
+## Skip jobs that already passed
+
+[`actions/passed`](.github/actions/passed/action.yml) runs on the push that
+merges a pull request. It returns the names of this workflow's jobs that passed
+there on the same files, as a JSON array:
+
+```yaml
+permissions:
+  actions: read
+  contents: read
+  pull-requests: read
+steps:
+  - id: passed
+    uses: uinaf/.github/.github/actions/passed@<sha> # vX.Y.Z
+  - if: ${{ !contains(fromJSON(steps.passed.outputs.jobs), 'verify') }}
+    run: make verify
+```
+
+- Keep every step that saves a cache on `main`. Pull requests cannot read each
+  other's caches.
+- Keep releases, deploys and builds whose output they ship.
+- Do not skip a job that runs less on a pull request than on a push, or whose
+  result depends on more than the repository's files.
+- Changing a pull request's base does not test it again by default. Push to it
+  after such a change.
+
 ## Verify
 
 ```bash
