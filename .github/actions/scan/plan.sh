@@ -61,7 +61,7 @@ fi
 echo "scan: $range"
 out log-opts "$range"
 changed="$(git diff --name-only --no-renames "$range")"
-if printf '%s\n' "$changed" | grep -Eq '^\.github/|(^|/)(action\.ya?ml|\.?zizmor\.ya?ml|\.shellcheckrc)$'; then
+if grep -Eq '^\.github/|(^|/)(action\.ya?ml|\.?zizmor\.ya?ml|\.shellcheckrc)$' <<<"$changed"; then
   out workflows true
 else
   out workflows false

@@ -153,3 +153,14 @@ for (const [name, event, before] of [
     assert.equal(result.patches, h.git("log", "-p", "--format=commit %H", head));
   });
 }
+
+test("a workflow change is linted in a very large pull request", () => {
+  const h = history();
+  h.git("switch", "-q", "-c", "pr");
+  for (let n = 0; n < 1500; n++) writeFileSync(join(h.dir, `${"long".repeat(40)}-${n}`), "");
+  h.commit(".github/workflows/new.yml");
+  h.git("switch", "-q", "main");
+  const base = h.git("rev-parse", "HEAD");
+  const head = h.merge("pr");
+  assert.equal(scan({ ...h, event: "pull_request", base, head }, 0).workflows, "true");
+});
