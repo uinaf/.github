@@ -1,0 +1,25 @@
+name: Find passed jobs
+description: >-
+  On a push that merged a pull request, list the jobs of this workflow that
+  already passed there on the same files. Any other event, a difference or a
+  failed lookup gives an empty list, so every job runs. The caller job needs
+  `actions: read`, `contents: read` and `pull-requests: read`.
+inputs:
+  token:
+    description: Token used to read the pull request and its runs.
+    required: false
+    default: ${{ github.token }}
+outputs:
+  jobs:
+    description: JSON array of the names of the jobs that passed.
+    value: ${{ steps.find.outputs.jobs }}
+runs:
+  using: composite
+  steps:
+    - id: find
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        TREE: ${{ github.event.head_commit.tree_id }}
+        BEFORE: ${{ github.event.before }}
+      run: '"$GITHUB_ACTION_PATH/find.sh"'
