@@ -32,8 +32,7 @@ runs:
       shell: bash
       env:
         EVENT: ${{ github.event_name }}
-        BEFORE: ${{ github.event.before }}
-        BASE: ${{ github.event.pull_request.base.sha }}
+        BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         PRIVATE: ${{ github.event.repository.private }}
         GITLEAKS: ${{ inputs.gitleaks }}
         TOKEN: ${{ inputs.token }}
