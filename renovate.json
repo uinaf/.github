@@ -11,7 +11,7 @@
         "/^\\.github/actions/scan/action\\.yml$/"
       ],
       "matchStrings": [
-        "(?<depName>zricethezav/gitleaks|rhysd/actionlint|ghcr\\.io/zizmorcore/zizmor):(?<currentValue>[^\\s@]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+        "(?<depName>zricethezav/gitleaks|ghcr\\.io/zizmorcore/zizmor):(?<currentValue>[^\\s@]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
       ],
       "datasourceTemplate": "docker",
       "versioningTemplate": "docker"
@@ -31,7 +31,7 @@
     },
     {
       "customType": "regex",
-      "description": "Commit-pinned pyflakes the scan action fetches for macOS Actionlint",
+      "description": "Commit-pinned pyflakes the scan action fetches for Arbitre",
       "managerFilePatterns": [
         "/^\\.github/actions/scan/action\\.yml$/"
       ],
@@ -64,9 +64,10 @@
       "minimumReleaseAge": "3 days"
     },
     {
-      "description": "Actionlint pins move in one PR on one release age, with the ShellCheck that macOS runs beside it",
+      "description": "Arbitre pins move in one PR on one release age, with the ShellCheck it runs",
       "matchPackageNames": [
-        "rhysd/actionlint",
+        "jdx/arbitre",
+        "github:jdx/arbitre",
         "koalaman/shellcheck"
       ],
       "matchUpdateTypes": [
@@ -74,16 +75,8 @@
         "minor",
         "major"
       ],
-      "groupName": "actionlint",
+      "groupName": "arbitre",
       "minimumReleaseAge": "3 days"
-    },
-    {
-      "description": "macOS Actionlint runs the pyflakes release the Actionlint image bundles, which Renovate cannot read, so a pyflakes update waits for dashboard approval until the image ships it",
-      "matchPackageNames": [
-        "PyCQA/pyflakes"
-      ],
-      "groupName": "pyflakes",
-      "dependencyDashboardApproval": true
     },
     {
       "description": "Zizmor pins move in one PR on one release age",

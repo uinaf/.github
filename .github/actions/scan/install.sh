@@ -4,7 +4,7 @@ set -euo pipefail
 tool=$1
 shift
 while [ "$#" -ge 4 ]; do
-  if [ "$1" = "$RUNNER_ARCH" ]; then
+  if [ "$1" = "$RUNNER_OS-$RUNNER_ARCH" ]; then
     repo=${2%@*} tag=${2#*@} sum=${4#sha256:}
     asset=${3//\{version\}/${tag##*v}}
     dir="$RUNNER_TEMP/$tool-$tag"

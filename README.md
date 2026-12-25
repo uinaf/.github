@@ -40,9 +40,10 @@ Release, publish, and deploy jobs in that workflow each take a job-level
 `release-${{ github.repository }}-main` group with `cancel-in-progress: false`
 and `queue: max`, and check out `github.sha`, as
 [`release-npm.yml`](.github/workflows/release-npm.yml) does. See
-[`actions/scan`](.github/actions/scan/action.yml) for its Actionlint flags,
-and mirror [`.github/actionlint.yaml`](.github/actionlint.yaml) in
-repositories that run `actionlint` directly.
+[`actions/scan`](.github/actions/scan/action.yml) for its Arbitre flags,
+and copy [`.github/arbitre.yaml`](.github/arbitre.yaml) to repositories that
+run `arbitre` directly. List custom runner labels there under
+`self-hosted-runner.labels`.
 
 ## Renovate
 
