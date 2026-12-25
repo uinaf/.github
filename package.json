@@ -6,9 +6,9 @@
     "verify": "renovate-config-validator --strict renovate-config.json renovate-vite-plus.json renovate-vite-plus-versions.json renovate.json && node scripts/resolve-presets.mjs renovate-config.json renovate-vite-plus.json renovate-vite-plus-versions.json && node --test \"scripts/*.test.mjs\""
   },
   "devDependencies": {
-    "renovate": "45.49.2"
+    "renovate": "45.49.13"
   },
   "overrides": {
-    "tar": "8.1.12"
+    "tar": "8.2.0"
   }
 }
