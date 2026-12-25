@@ -15,8 +15,8 @@ done
 BINARY="$(realpath "$BINARY")"
 
 quill="$("$(dirname "${BASH_SOURCE[0]}")/../scan/install.sh" quill \
-  X64 anchore/quill@v0.7.1 'quill_{version}_linux_amd64.tar.gz' sha256:e58c6f86378a22507c1123e24412afd4ee2d3bb32ebd94d6059827dc0c1b3fbf \
-  ARM64 anchore/quill@v0.7.1 'quill_{version}_linux_arm64.tar.gz' sha256:b3d5bbc006f1aa0387e06349db1a988597ce348913e6e8d38d4bfb34cc93e78d)"
+  Linux-X64 anchore/quill@v0.7.1 'quill_{version}_linux_amd64.tar.gz' sha256:e58c6f86378a22507c1123e24412afd4ee2d3bb32ebd94d6059827dc0c1b3fbf \
+  Linux-ARM64 anchore/quill@v0.7.1 'quill_{version}_linux_arm64.tar.gz' sha256:b3d5bbc006f1aa0387e06349db1a988597ce348913e6e8d38d4bfb34cc93e78d)"
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
