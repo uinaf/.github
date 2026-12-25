@@ -1,5 +1,5 @@
 [tools]
-actionlint = "1.7.12"
+"github:jdx/arbitre" = "3.1.0"
 node = "26.15.1"
 "pipx:zizmor" = "1.33.1"
 
@@ -8,8 +8,8 @@ description = "Fail when one tool's pins name different versions"
 sources = ["mise.toml", ".github/**/*.yml", ".github/**/*.yaml"]
 run = '''
 status=0
-for tool in gitleaks actionlint shellcheck pyflakes zizmor; do
-  pins="$(grep -noE "^\"?(pipx:)?$tool\"? = \"[^\"]+|/$tool[:@][^@ ']+|/$tool [0-9a-f]{40} # [^ ]+" mise.toml .github/actions/*/action.yml .github/workflows/*.yml)" || continue
+for tool in gitleaks arbitre shellcheck pyflakes zizmor; do
+  pins="$(grep -noE "^\"?(pipx:|github:jdx/)?$tool\"? = \"[^\"]+|/$tool[:@][^@ ']+|/$tool [0-9a-f]{40} # [^ ]+" mise.toml .github/actions/*/action.yml .github/workflows/*.yml)" || continue
   if [ "$(printf '%s\n' "$pins" | sed -E 's/.*[:@" ]([a-z-]*v)?//' | sort -u | sed -n '$=')" -gt 1 ]; then
     printf '%s pins disagree:\n%s\n' "$tool" "$pins" >&2
     status=1
@@ -22,7 +22,7 @@ exit "$status"
 description = "Lint and audit the shared workflows and actions"
 sources = [".github/**/*.yml", ".github/**/*.yaml"]
 run = '''
-actionlint
+arbitre
 token="${GH_TOKEN:-$(gh auth token)}" || exit 1
 GH_TOKEN="$token" zizmor .github/workflows .github/actions
 '''
