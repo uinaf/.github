@@ -70,6 +70,29 @@ export function verifyArchive(path: string, name: string, release: Candidate) {
 
 class Pending extends Error {}
 
+async function waitForEvidence(seconds: number, check: () => Promise<void> | void) {
+  for (let backoff = 2; ; backoff = Math.min(30, backoff * 2)) {
+    try {
+      return await check();
+    } catch (error) {
+      if (!(error instanceof Pending) || seconds <= 0) throw error;
+      const wait = Math.min(backoff, seconds);
+      console.log(`${error.message}; checking again in ${wait}s`);
+      await delay(wait * 1000);
+      seconds -= wait;
+    }
+  }
+}
+
+function missingAttestation(error: unknown, tag: string, sha: string, repository: string) {
+  if (!(error instanceof Error && "status" in error && error.status === 1 && "stderr" in error)) return false;
+  const message = String(error.stderr).trim();
+  return (
+    message === `no attestations for tag ${tag} (sha1:${sha})` ||
+    message === `no attestations found for release ${tag} in ${repository.split("/")[1]}`
+  );
+}
+
 async function read(url: string): Promise<unknown> {
   const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
   if (response.status === 404 || response.status === 429 || response.status >= 500)
@@ -174,18 +197,13 @@ async function run(operation: string) {
     case "github": {
       checkTag();
       verifyArchive("payload/package.tgz", name, release);
-      assert(process.env.SIGNER_SHA);
-      for (let attempt = 0; ; attempt++) {
-        try {
-          if ((await status()) !== "complete") throw new Pending("Waiting for npm publication");
-          const proof = await read(`https://registry.npmjs.org/-/npm/v1/attestations/${path}@${VERSION}`);
-          verifySource(proof, repository, sha, DIGEST, process.env.SIGNER_SHA);
-          break;
-        } catch (error) {
-          if (!(error instanceof Pending) || attempt >= 4) throw error;
-          await delay(2000 * 2 ** attempt);
-        }
-      }
+      const signer = process.env.SIGNER_SHA;
+      assert(signer);
+      await waitForEvidence(180, async () => {
+        if ((await status()) !== "complete") throw new Pending("Waiting for npm publication");
+        const proof = await read(`https://registry.npmjs.org/-/npm/v1/attestations/${path}@${VERSION}`);
+        verifySource(proof, repository, sha, DIGEST, signer);
+      });
       if (latest() === PREVIOUS) {
         gh(
           "release",
@@ -200,8 +218,18 @@ async function run(operation: string) {
           "payload/notes.md",
         );
       }
-      assert.equal(latest(), tag);
-      gh("release", "verify", tag, "-R", repository);
+      await waitForEvidence(60, () => {
+        const current = latest();
+        if (current === PREVIOUS) throw new Pending(`Waiting for ${tag} to become latest`);
+        assert.equal(current, tag);
+        try {
+          gh("release", "verify", tag, "-R", repository);
+        } catch (error) {
+          if (missingAttestation(error, tag, sha, repository))
+            throw new Pending(`Waiting for ${tag} release attestation`, { cause: error });
+          throw error;
+        }
+      });
       return;
     }
     default:
