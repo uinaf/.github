@@ -20,6 +20,23 @@ uses: uinaf/.github/.github/actions/scan@<sha> # vX.Y.Z
   a default that alters caller behavior ships as a major (`feat!:` or a
   `BREAKING CHANGE` footer). Majors need a human merge in each caller.
 
+## Publish CLI archives
+
+Call [publish-cli.yml](.github/workflows/publish-cli.yml) from a `publish` job
+in `.github/workflows/release.yml` on pushes to `main`. Serialize release runs.
+Build and test without write access. Attest the tested archives in a separate job
+in the caller workflow. Enable immutable releases and protect version tags.
+
+Pass the `artifact-id` from `actions/upload-artifact` in this run. Package
+[`verified.json`, `notes.md` and `input/`](https://github.com/uinaf/bloodletter#publish-from-github-actions)
+together. Grant `contents: write`, `actions: read` and `attestations: read`.
+The publisher verifies its own binary before checking the caller’s archives.
+It never checks out the caller. Follow publication with the read-only check below.
+
+Rerun failed jobs with the original artifact. After a possible write, the
+publisher can confirm a complete release. A reserved tag or partial draft
+requires inspection. Never delete a draft, move a tag or rebuild to retry.
+
 ## Inspect a published CLI release
 
 Call [inspect-release.yml](.github/workflows/inspect-release.yml) after publication
