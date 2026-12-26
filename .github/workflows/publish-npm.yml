@@ -102,8 +102,27 @@ jobs:
       - run: node tools/release/publish.ts npm
         env: *candidate
 
-  github:
+  inspect:
     needs: [package, npm]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - *node
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: tools
+          sparse-checkout: scripts
+          persist-credentials: false
+      - *payload
+      - run: node tools/scripts/bloodletter.ts inspect-npm
+        env: *candidate
+
+  github:
+    needs: [package, inspect]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
