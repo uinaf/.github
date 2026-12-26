@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import childProcess from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
@@ -5,6 +6,7 @@ import { mock } from "node:test";
 import timers from "node:timers/promises";
 
 const { GITHUB_SHA: sha, DIGEST: hash, SCENARIO: scenario } = process.env;
+const repository = process.env.GITHUB_REPOSITORY;
 let elapsed = 0;
 let created = scenario === "complete";
 let verified = false;
@@ -17,10 +19,16 @@ mock.method(timers, "setTimeout", async (ms: number) => {
 });
 
 globalThis.fetch = async (url) => {
+  if (scenario === "workspace") {
+    const path = String(url).includes("/attestations/")
+      ? "-/npm/v1/attestations/react-json-logic@2.0.0"
+      : "react-json-logic";
+    assert.equal(url, `https://registry.npmjs.org/${path}`);
+  }
   if (String(url).includes("/attestations/")) {
     return Response.json({ attestations: [{ predicateType: "https://slsa.dev/provenance/v1", bundle: {} }] });
   }
-  if (scenario === "expired" || (scenario === "npm" && elapsed < 76_000)) {
+  if (scenario?.startsWith("tag-") || scenario === "expired" || (scenario === "npm" && elapsed < 76_000)) {
     return Response.json({ "dist-tags": { latest: "1.0.7" }, versions: {} });
   }
   const integrity = "sha512-" + Buffer.from(hash ?? "", "hex").toString("base64");
@@ -31,22 +39,53 @@ globalThis.fetch = async (url) => {
 };
 
 const exec = childProcess.execFileSync;
-mock.method(childProcess, "execFileSync", (program: string, args: string[]) => {
+mock.method(childProcess, "execFileSync", (program: string, args: string[], options: childProcess.ExecFileSyncOptions) => {
+  if (scenario === "pack") {
+    if (program === "gh" && args[0] === "api") return "v1.0.0";
+    if (program === "gh" && args[0] === "release" && args[1] === "verify") return "";
+    if (program === "pnpm") {
+      assert.equal(options.cwd, "project/packages/react-json-logic");
+      log(args.slice(0, 2).join(" "));
+      return exec("npm", ["--offline", ...args], options);
+    }
+    if (program === "npm") {
+      assert.deepEqual(args, ["install", "--ignore-scripts", "--no-fund", "--no-audit", `${process.cwd()}/package.tgz`]);
+      return exec("npm", ["--offline", ...args], options);
+    }
+    assert(program === "git" || program === "tar" || (program === process.execPath && args[0] === "--check"));
+    return exec(program, args, options);
+  }
+  if (program === "npm") {
+    assert.deepEqual(args, ["publish", "./payload/package.tgz", "--ignore-scripts", "--access", "public", "--provenance"]);
+    log("publish");
+    return "";
+  }
   if (program === "tar") return exec(program, args, { encoding: "utf8" });
   if (program !== "gh") throw new Error(`Unexpected program ${program}`);
   const command = args.slice(0, 2).join(" ");
   switch (command) {
-    case "api repos/example/library/commits/tags/v2.0.0":
+    case `api repos/${repository}/commits/${sha}`:
+      return "true";
+    case `api repos/${repository}/git/matching-refs/tags/v2.0.0`:
+      return scenario === "tag-existing" ? "refs/tags/v2.0.0" : "";
+    case `api repos/${repository}/git/ref/heads/main`:
+      if (scenario === "tag-race") log("main advanced");
+      return scenario === "tag-new" || scenario === "tag-race" ? sha : "c".repeat(40);
+    case `api repos/${repository}/git/refs`:
+      assert.deepEqual(args.slice(2), ["-f", "ref=refs/tags/v2.0.0", "-f", `sha=${sha}`]);
+      log("reserve");
+      return "";
+    case `api repos/${repository}/commits/tags/v2.0.0`:
       return sha;
-    case "api repos/example/library/releases/latest":
+    case `api repos/${repository}/releases/latest`:
       if (created && scenario === "latest" && elapsed === 0) return "v1.0.7";
       return created ? "v2.0.0" : "v1.0.7";
     case "attestation verify": {
       if (scenario === "signer") throw new Error("Wrong signer");
       const workflow = {
-        repository: "https://github.com/example/library",
+        repository: `https://github.com/${repository}`,
         ref: "refs/heads/main",
-        path: ".github/workflows/release.yml",
+        path: scenario === "workspace" ? ".github/workflows/ci.yml" : ".github/workflows/release.yml",
       };
       const buildDefinition = {
         externalParameters: { workflow },

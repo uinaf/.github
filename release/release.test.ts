@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { smoke } from "./package.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { plan } from "./plan.ts";
-import { checkStatement, digest, publication, target, verifyArchive } from "./publish.ts";
+import { checkStatement, digest, packageTarget, publication, target, verifyArchive } from "./publish.ts";
 
 test("only the workflow planner accepts uinaf/.github", (t) => {
   const env = process.env;
@@ -28,13 +28,13 @@ const repo = "example/library";
 const name = "@example/library";
 const candidate = { PREVIOUS: "v1.0.0", VERSION: "1.0.1", DIGEST: "ab".repeat(64) };
 
-function finalize(t: TestContext, scenario: string) {
+function finalize(t: TestContext, scenario: string, repository = repo, packageName = name, operation = "github") {
   const cwd = scratch(t);
   mkdirSync(join(cwd, "payload"));
   mkdirSync(join(cwd, "package"));
   writeFileSync(
     join(cwd, "package/package.json"),
-    JSON.stringify({ name, version: "2.0.0", publishConfig: { access: "public" } }),
+    JSON.stringify({ name: packageName, version: "2.0.0", publishConfig: { access: "public" } }),
   );
   execFileSync("tar", ["-czf", "payload/package.tgz", "package"], { cwd });
   writeFileSync(join(cwd, "events"), "");
@@ -44,7 +44,7 @@ function finalize(t: TestContext, scenario: string) {
       "--import",
       new URL("./visibility.fixture.ts", import.meta.url).href,
       join(import.meta.dirname, "publish.ts"),
-      "github",
+      operation,
     ],
     {
       cwd,
@@ -54,10 +54,11 @@ function finalize(t: TestContext, scenario: string) {
         PATH: process.env.PATH,
         HOME: cwd,
         SCENARIO: scenario,
-        GITHUB_REPOSITORY: repo,
+        GITHUB_REPOSITORY: repository,
         GITHUB_SHA: "a".repeat(40),
         SIGNER_SHA: "b".repeat(40),
         GITHUB_REF: "refs/heads/main",
+        GITHUB_OUTPUT: join(cwd, "events"),
         PREVIOUS: "v1.0.7",
         VERSION: "2.0.0",
         DIGEST: digest(join(cwd, "payload/package.tgz")),
@@ -67,6 +68,59 @@ function finalize(t: TestContext, scenario: string) {
   const events = readFileSync(join(cwd, "events"), "utf8").split("\n").filter(Boolean);
   return { ...result, events };
 }
+
+test("stop before reserving a superseded version but keep a previously reserved tag", (t) => {
+  for (const [scenario, expected] of [
+    ["tag-new", ["reserve", "state=reserved"]],
+    ["tag-race", ["main advanced", "reserve", "state=reserved"]],
+    ["tag-moved", ["state=superseded"]],
+    ["tag-existing", ["state=reserved"]],
+  ] as const) {
+    const result = finalize(t, scenario, repo, name, "tag");
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(result.events, expected);
+  }
+});
+
+test("publish the tested tarball once and reject mismatched registry bytes", (t) => {
+  const fresh = finalize(t, "npm", repo, name, "npm");
+  assert.equal(fresh.status, 0, fresh.stderr);
+  assert.deepEqual(fresh.events, ["publish"]);
+  const retry = finalize(t, "complete", repo, name, "npm");
+  assert.equal(retry.status, 0, retry.stderr);
+  assert.deepEqual(retry.events, []);
+  const changed = finalize(t, "digest", repo, name, "npm");
+  assert.equal(changed.status, 1);
+  assert.deepEqual(changed.events, []);
+});
+
+test("only uinaf/react-json-logic publishes the unscoped workspace package through CI", (t) => {
+  const repository = "uinaf/react-json-logic";
+  assert.deepEqual(packageTarget(repository), {
+    name: "react-json-logic",
+    directory: "packages/react-json-logic",
+    workflow: ".github/workflows/ci.yml",
+  });
+  for (const other of ["fork/react-json-logic", "uinaf/react-json-logic-next", "uinaf/React-Json-Logic"]) {
+    assert.deepEqual(packageTarget(other), {
+      name: `@${other.toLowerCase()}`,
+      directory: ".",
+      workflow: ".github/workflows/release.yml",
+    });
+  }
+  const result = finalize(t, "workspace", repository, "react-json-logic");
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(result.events, ["create", "verify"]);
+  for (const [source, pkg] of [
+    [repository, `@${repository}`],
+    ["fork/react-json-logic", "react-json-logic"],
+  ]) {
+    const mismatch = finalize(t, "workspace", source, pkg);
+    assert.equal(mismatch.status, 1);
+    assert.match(mismatch.stderr, /Unexpected archive package name/);
+    assert.deepEqual(mismatch.events, []);
+  }
+});
 
 test("npm takes 76 seconds to expose the version", (t) => {
   const result = finalize(t, "npm");
@@ -124,8 +178,7 @@ for (const [scenario, message] of Object.entries({
   });
 }
 
-test("plan from protected history even when main advances", async (t) => {
-  const dir = scratch(t);
+function history(dir: string) {
   const git = (...args: string[]) =>
     execFileSync(
       "git",
@@ -148,6 +201,41 @@ test("plan from protected history even when main advances", async (t) => {
     return git("rev-parse", "HEAD");
   }
   git("init", "-b", "main");
+  return { git, commit };
+}
+
+test("build the unscoped workspace and install its versioned archive offline", (t) => {
+  const cwd = scratch(t);
+  const project = join(cwd, "project");
+  const root = join(project, "packages/react-json-logic");
+  mkdirSync(root, { recursive: true });
+  const { git, commit } = history(project);
+  commit("feat: initial");
+  git("tag", "v1.0.0");
+  const sha = commit("fix: package the workspace");
+  writeFileSync(join(root, "package.json"), JSON.stringify({
+    name: "react-json-logic", version: "1.0.0", exports: "./entry.mjs", bin: "./entry.mjs",
+    publishConfig: { access: "public" },
+    scripts: { prepublishOnly: "node build.mjs", prepack: "node check.mjs" },
+  }));
+  writeFileSync(join(root, "build.mjs"), `import {writeFileSync} from "node:fs";
+    writeFileSync("entry.mjs", "#!/usr/bin/env node\\nexport default true;", {mode: 0o755});`);
+  writeFileSync(join(root, "check.mjs"), `import "./entry.mjs";`);
+  const output = join(cwd, "result");
+  execFileSync(process.execPath, [
+    "--experimental-import-meta-resolve", "--import", new URL("./visibility.fixture.ts", import.meta.url).href,
+    join(import.meta.dirname, "package.ts"),
+  ], { cwd, timeout: 30000, env: {
+    PATH: process.env.PATH, HOME: cwd, TMPDIR: cwd, SCENARIO: "pack",
+    GITHUB_REPOSITORY: "uinaf/react-json-logic", GITHUB_SHA: sha, GITHUB_REF: "refs/heads/main", GITHUB_OUTPUT: output,
+  } });
+  assert.equal(readFileSync(join(cwd, "events"), "utf8"), "run prepublishOnly\nrun prepack\npack --ignore-scripts\n");
+  assert.equal(readFileSync(output, "utf8"), `previous=v1.0.0\nversion=1.0.1\ndigest=${digest(join(cwd, "package.tgz"))}\n`);
+});
+
+test("plan from protected history even when main advances", async (t) => {
+  const dir = scratch(t);
+  const { git, commit } = history(dir);
   const first = commit("feat: first release");
   git("tag", "v0.1.0");
   const early = commit("feat!: replace command\n\nBREAKING CHANGE: replaced command");
@@ -159,6 +247,10 @@ test("plan from protected history even when main advances", async (t) => {
   git("tag", "v1.0.0");
   await assert.rejects(plan(dir, repo, "v1.0.0", first, "cli", "3"), /inspection/);
   const docs = commit("docs: explain setup");
+  const skipped = commit("feat: hide this change [SKIP release]");
+  const reverse = commit("fix: wait [release  skip]");
+  assert.equal(await plan(dir, repo, "v1.0.0", skipped), undefined);
+  assert.equal(await plan(dir, repo, "v1.0.0", reverse), undefined);
   for (const type of ["test", "chore", "build", "ci"]) {
     const change = commit(`${type}: maintain tests`);
     assert.equal(await plan(dir, "uinaf/slopwake", "v1.0.0", change, "cli"), undefined);
@@ -174,15 +266,28 @@ test("plan from protected history even when main advances", async (t) => {
   const patch = await next(fix);
   assert.equal(patch?.version, "1.0.1");
   assert.match(patch.notes, /correct behavior/);
+  assert.match(patch.notes, /hide this change/);
+  for (const name of ["design", "workspace-kit", "agent-plugin-stuff"]) {
+    const angular = (sha: string) => plan(dir, `uinaf/${name}`, "v1.0.0", sha);
+    assert.equal((await angular(fix))?.version, "1.0.1");
+    assert.equal((await angular(feature))?.version, "1.1.0");
+    assert.equal((await angular(breaking))?.version, "2.0.0");
+  }
   assert.equal((await next(feature))?.version, "1.1.0");
   assert.equal((await next(breaking))?.version, "2.0.0");
   assert.equal((await plan(dir, repo, "v1.0.0", breaking, "cli"))?.version, "2.0.0");
   assert.equal((await plan(dir, "uinaf/slopwake", "v1.0.0", breaking, "cli"))?.version, "2.0.0");
   git("tag", "v2.0.0");
-  const incompatible = commit("refactor!: replace wake policy\n\nBREAKING CHANGE: new wake policy");
-  assert.equal((await plan(dir, "uinaf/slopwake", "v2.0.0", incompatible, "cli"))?.version, "3.0.0");
+  const bang = commit("feat!: change the command");
+  for (const name of ["design", "workspace-kit", "agent-plugin-stuff"]) {
+    assert.equal(await plan(dir, `uinaf/${name}`, "v2.0.0", bang), undefined);
+  }
+  assert.equal((await plan(dir, "uinaf/react-json-logic", "v2.0.0", bang))?.version, "3.0.0");
   await assert.rejects(next(fix), /Reconcile/);
   assert.equal(await plan(dir, repo, "v2.0.0", fix), undefined);
+  git("tag", "v3.0.0");
+  const incompatible = commit("refactor!: replace wake policy\n\nBREAKING CHANGE: new wake policy");
+  assert.equal((await plan(dir, "uinaf/slopwake", "v3.0.0", incompatible, "cli"))?.version, "4.0.0");
   await assert.rejects(plan(dir, repo, "main", fix), /stable tag/);
 });
 
@@ -243,6 +348,40 @@ test("import the installed ESM root and explicit subpaths from the consumer", as
   }
 });
 
+test("require nonempty CSS and an installed executable for each command", async (t) => {
+  const dir = scratch(t);
+  const root = join(dir, "node_modules", name);
+  const commands = join(dir, "node_modules/.bin");
+  mkdirSync(root, { recursive: true });
+  mkdirSync(commands);
+  const exports = { ".": "./index.mjs", "./css": "./theme.css" };
+  writeFileSync(join(root, "package.json"), JSON.stringify({ name, exports }));
+  writeFileSync(join(root, "index.mjs"), "export default true;");
+  writeFileSync(join(root, "theme.css"), "");
+  await assert.rejects(smoke(dir, name, exports), /Empty CSS/);
+  writeFileSync(join(root, "theme.css"), "body { color: red }");
+  await smoke(dir, name, exports);
+  const bin = { tool: "./cli.mjs" };
+  await assert.rejects(smoke(dir, name, undefined, bin), /ENOENT/);
+  writeFileSync(join(root, "cli.mjs"), "#!/usr/bin/env node\nexport {};", { mode: 0o755 });
+  symlinkSync(join(root, "cli.mjs"), join(commands, "tool"));
+  symlinkSync(join(root, "cli.mjs"), join(commands, "library"));
+  await smoke(dir, name, undefined, "./cli.mjs");
+  symlinkSync(root, `${root}.cli`);
+  symlinkSync(join(root, "cli.mjs"), join(commands, "library.cli"));
+  await smoke(dir, `${name}.cli`, undefined, "./cli.mjs");
+  for (const command of [".", "..", "../tool", "a/b", "a\\b"]) {
+    await assert.rejects(smoke(dir, name, undefined, { [command]: "./cli.mjs" }), /Invalid command/);
+  }
+  await smoke(dir, name, undefined, bin);
+  await smoke(dir, name, exports, bin);
+  await assert.rejects(smoke(dir, name, undefined, {}));
+  await assert.rejects(smoke(dir, name, undefined, { tool: "index.mjs" }));
+  writeFileSync(join(root, "../cli.mjs"), "export {};", { mode: 0o755 });
+  await assert.rejects(smoke(dir, name, undefined, { tool: "../cli.mjs" }), /outside the package/);
+  await assert.rejects(smoke(dir, name, undefined, { ...bin, missing: "other.mjs" }));
+});
+
 test("bind npm provenance to the caller workflow, commit and archive", () => {
   const workflow = {
     repository: `https://github.com/${repo}`,
@@ -259,4 +398,9 @@ test("bind npm provenance to the caller workflow, commit and archive", () => {
   assert.throws(() => checkStatement(data, repo, "different", candidate.DIGEST));
   assert.throws(() => checkStatement(data, "example/other", "source", candidate.DIGEST));
   assert.throws(() => checkStatement(data, repo, "source", "other"));
+  workflow.path = ".github/workflows/ci.yml";
+  assert.throws(() => checkStatement(data, repo, "source", candidate.DIGEST));
+  workflow.path = ".github/workflows/release.yml";
+  workflow.repository = "https://github.com/uinaf/react-json-logic";
+  assert.throws(() => checkStatement(data, "uinaf/react-json-logic", "source", candidate.DIGEST));
 });

@@ -157,11 +157,23 @@ Oxlint keep the base preset.
 
 ## Release an npm package
 
-For a public Vite+ package named `@owner/repo` with an existing immutable
-stable release, use [publish-npm](.github/workflows/publish-npm.yml).
-Keep the caller in `.github/workflows/release.yml` on `main`. Configure npm
-trusted publishing for that file, the `release` environment and direct publication.
-The package builds with `prepublishOnly` and must export its root.
+For a public Vite+ package with an existing immutable stable release, use
+[publish-npm](.github/workflows/publish-npm.yml). It expects `@owner/repo`
+at the repository root and `.github/workflows/release.yml` on `main`.
+Only [uinaf/react-json-logic](https://github.com/uinaf/react-json-logic)
+publishes `react-json-logic` from `packages/react-json-logic` through
+`.github/workflows/ci.yml`. Configure npm trusted publishing for the caller
+file, the `release` environment and direct publication.
+The package builds with `prepublishOnly` or `prepack`. Export the root or
+provide CLI commands through `bin`. The install trial imports JavaScript and
+JSON, reads CSS and checks each installed command's target and syntax.
+If the last read of `main` sees a newer commit, publication waits for the next
+eligible push. GitHub reads the branch and creates the tag separately. A push
+between those calls leaves the tag on the verified commit.
+
+For design, workspace-kit and agent-plugin-stuff, use a `BREAKING CHANGE:`
+footer. Their Angular parser ignores `feat!:` alone. `[skip release]` and
+`[release skip]` exclude a commit from version selection.
 
 ```yaml
 release:
