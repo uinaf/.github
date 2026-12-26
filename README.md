@@ -161,7 +161,9 @@ For a public Vite+ package named `@owner/repo` with an existing immutable
 stable release, use [publish-npm](.github/workflows/publish-npm.yml).
 Keep the caller in `.github/workflows/release.yml` on `main`. Configure npm
 trusted publishing for that file, the `release` environment and direct publication.
-The package builds with `prepublishOnly` and must export its root.
+The package builds with `prepublishOnly` or `prepack`. Export the root or
+provide CLI commands through `bin`. The install trial imports JavaScript and
+JSON, reads CSS and checks each installed command's target and syntax.
 
 ```yaml
 release:

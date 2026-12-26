@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { smoke } from "./package.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -241,6 +241,31 @@ test("import the installed ESM root and explicit subpaths from the consumer", as
     writeFileSync(join(root, "index.mjs"), "export default true;");
     await smoke(dir, name, exports);
   }
+});
+
+test("require nonempty CSS and an installed executable for each command", async (t) => {
+  const dir = scratch(t);
+  const root = join(dir, "node_modules", name);
+  const commands = join(dir, "node_modules/.bin");
+  mkdirSync(root, { recursive: true });
+  mkdirSync(commands);
+  const exports = { ".": "./index.mjs", "./css": "./theme.css" };
+  writeFileSync(join(root, "package.json"), JSON.stringify({ name, exports }));
+  writeFileSync(join(root, "index.mjs"), "export default true;");
+  writeFileSync(join(root, "theme.css"), "");
+  await assert.rejects(smoke(dir, name, exports), /Empty CSS/);
+  writeFileSync(join(root, "theme.css"), "body { color: red }");
+  await smoke(dir, name, exports);
+  const bin = { tool: "./cli.mjs" };
+  await assert.rejects(smoke(dir, name, undefined, bin), /ENOENT/);
+  writeFileSync(join(root, "cli.mjs"), "#!/usr/bin/env node\nexport {};", { mode: 0o755 });
+  symlinkSync(join(root, "cli.mjs"), join(commands, "tool"));
+  await smoke(dir, name, undefined, bin);
+  await smoke(dir, name, exports, bin);
+  await assert.rejects(smoke(dir, name, undefined, {}));
+  await assert.rejects(smoke(dir, name, undefined, { tool: "index.mjs" }));
+  await assert.rejects(smoke(dir, name, undefined, { tool: "../cli.mjs" }));
+  await assert.rejects(smoke(dir, name, undefined, { ...bin, missing: "other.mjs" }));
 });
 
 test("bind npm provenance to the caller workflow, commit and archive", () => {
