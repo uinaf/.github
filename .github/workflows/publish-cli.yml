@@ -57,7 +57,7 @@ jobs:
         env:
           ARTIFACT_ID: ${{ inputs.artifact-id }}
       - name: Require a positive notes-id for a flat archive set
-        if: inputs.notes-id || inputs.tag || inputs.checksums || inputs.archives
+        if: inputs.notes-id || inputs.checksums || inputs.archives || (inputs.tag && github.repository != 'uinaf/.github')
         run: test "${NOTES_ID:?notes-id is required for flat archives}" -gt 0
         env:
           NOTES_ID: ${{ inputs.notes-id }}
@@ -81,6 +81,11 @@ jobs:
           CHECKSUMS: ${{ inputs.checksums }}
           ARCHIVES: ${{ inputs.archives }}
         run: ../bloodletter prepare "$GITHUB_REPOSITORY" "$TAG" "$GITHUB_SHA" "$CHECKSUMS" "$ARCHIVES"
+      - if: github.repository == 'uinaf/.github'
+        working-directory: payload
+        env:
+          TAG: ${{ inputs.tag }}
+        run: ../bloodletter prepare-workflow "$GITHUB_REPOSITORY" "$TAG" "$GITHUB_SHA"
       - id: release
         run: ../bloodletter publish
         working-directory: payload

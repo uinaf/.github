@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { inspect } from "./inspect-release.ts";
@@ -26,6 +27,34 @@ const env = {
   ARCHIVES: "linux.tar.gz\nmac.tar.gz\n",
 };
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
+
+test("only the shared workflows release an empty set with the original notes and signed commit", (t) => {
+  const repo = "uinaf/.github";
+  const dir = mkdtempSync(join(tmpdir(), "workflow-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const notes = join(dir, "notes.md");
+  const release = { immutable: true, assets: [] as { name: string }[], body: "Release notes\n" };
+  writeFileSync(notes, release.body);
+  const source = { uri: `pkg:github/${repo}@v1.0.0`, digest: { sha1: sha } };
+  const input = { GITHUB_REPOSITORY: repo, GITHUB_SHA: sha, TAG: env.TAG, WORKFLOW_NOTES: notes };
+  function run(...args: string[]) {
+    if (args[1] === `repos/${repo}/releases/tags/v1.0.0`) return JSON.stringify(release);
+    if (args[1] === `repos/${repo}/commits/tags/v1.0.0`) return JSON.stringify({ sha });
+    if (args[1] === "verify") return JSON.stringify({ verificationResult: { statement: { subject: [source] } } });
+    throw new Error("Unexpected request");
+  }
+  assert.equal(inspect(input, run).state, "complete");
+  assert.equal(inspect({ ...input, GITHUB_REPOSITORY: "demo/tool" }, run).state, "conflict");
+  assert.equal(inspect({ ...input, WORKFLOW_NOTES: "" }, run).state, "conflict");
+  source.digest.sha1 = "b".repeat(40);
+  assert.equal(inspect(input, run).state, "conflict");
+  source.digest.sha1 = sha;
+  release.assets.push({ name: "extra" });
+  assert.equal(inspect(input, run).state, "conflict");
+  release.assets.pop();
+  release.body += "changed";
+  assert.equal(inspect(input, run).state, "conflict");
+});
 
 function fixture(checksums = `${hash("mac")}  mac.tar.gz\n${hash("linux")}  linux.tar.gz\n`) {
   const files: Record<string, string> = {

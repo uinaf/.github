@@ -38,9 +38,11 @@ function check(env: NodeJS.ProcessEnv, run: typeof gh, dir: string) {
   assert(repo && /^[\w-]+\/(?!\.{1,2}$)[\w.-]+$/.test(repo), "Invalid repository");
   assert(sha && /^[a-f0-9]{40}$/.test(sha), "Invalid source commit");
   assert(tag && /^v\d+\.\d+\.\d+$/.test(tag), "Expected a stable tag");
-  assert(checksums && ARCHIVES, "Missing release filenames");
-  const archives = ARCHIVES.trim().split(/\r?\n/);
-  const names = [checksums, ...archives].sort();
+  const workflow = repo === "uinaf/.github";
+  if (workflow) assert(env.WORKFLOW_NOTES && !checksums && !ARCHIVES, "Expected only workflow notes");
+  else assert(checksums && ARCHIVES && !env.WORKFLOW_NOTES, "Missing release filenames");
+  const archives = ARCHIVES ? ARCHIVES.trim().split(/\r?\n/) : [];
+  const names = checksums ? [checksums, ...archives].sort() : [];
   assert(
     names.every((name) => /^[a-zA-Z0-9][\w.-]*$/.test(name)),
     "Invalid release filename",
@@ -72,6 +74,15 @@ function check(env: NodeJS.ProcessEnv, run: typeof gh, dir: string) {
   record(statement);
   const subjects = list(statement.subject);
   assert.equal(subjects.length, names.length + 1, "Unexpected signed subjects");
+  const source = { uri: `pkg:github/${repo}@${tag}`, digest: { sha1: sha } };
+  if (workflow) {
+    assert(env.WORKFLOW_NOTES);
+    const notes = readFileSync(env.WORKFLOW_NOTES, "utf8");
+    assert(notes.trim() && release.body === notes, "Workflow release notes changed");
+    assert.deepEqual(subjects, [source], "Signed workflow source differs");
+    return { repo, sha, tag, assets: [] };
+  }
+  assert(checksums);
   run("release", "download", tag, "--repo", repo, "--dir", dir);
   assert.deepEqual(readdirSync(dir).sort(), names, "Unexpected download contents");
   const assets = names.map((name) => ({
@@ -82,7 +93,6 @@ function check(env: NodeJS.ProcessEnv, run: typeof gh, dir: string) {
         .digest("hex"),
     },
   }));
-  const source = { uri: `pkg:github/${repo}@${tag}`, digest: { sha1: sha } };
   assert.deepEqual(
     new Set(subjects),
     new Set([source, ...assets]),
