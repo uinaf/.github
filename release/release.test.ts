@@ -155,7 +155,9 @@ test("plan from protected history even when main advances", async (t) => {
   assert.equal((await plan(dir, "uinaf/slopwake", "v0.1.0", early, "cli"))?.version, "1.0.0");
   assert.equal((await plan(dir, repo, "v0.1.0", early))?.version, "1.0.0");
   assert.equal(await plan(dir, repo, "v0.1.0", first, "cli"), undefined);
+  await assert.rejects(plan(dir, "uinaf/.github", "v0.1.0", first, "cli", "2"), /inspection/);
   git("tag", "v1.0.0");
+  await assert.rejects(plan(dir, repo, "v1.0.0", first, "cli", "3"), /inspection/);
   const docs = commit("docs: explain setup");
   for (const type of ["test", "chore", "build", "ci"]) {
     const change = commit(`${type}: maintain tests`);

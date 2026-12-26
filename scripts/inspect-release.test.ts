@@ -36,16 +36,28 @@ test("only the shared workflows release an empty set with the original notes and
   const release = { immutable: true, assets: [] as { name: string }[], body: "Release notes\n" };
   writeFileSync(notes, release.body);
   const source = { uri: `pkg:github/${repo}@v1.0.0`, digest: { sha1: sha } };
+  const subject = [source];
+  const tag = { sha };
   const input = { GITHUB_REPOSITORY: repo, GITHUB_SHA: sha, TAG: env.TAG, WORKFLOW_NOTES: notes };
   function run(...args: string[]) {
     if (args[1] === `repos/${repo}/releases/tags/v1.0.0`) return JSON.stringify(release);
-    if (args[1] === `repos/${repo}/commits/tags/v1.0.0`) return JSON.stringify({ sha });
-    if (args[1] === "verify") return JSON.stringify({ verificationResult: { statement: { subject: [source] } } });
+    if (args[1] === `repos/${repo}/commits/tags/v1.0.0`) return JSON.stringify(tag);
+    if (args[1] === "verify") return JSON.stringify({ verificationResult: { statement: { subject } } });
     throw new Error("Unexpected request");
   }
   assert.equal(inspect(input, run).state, "complete");
   assert.equal(inspect({ ...input, GITHUB_REPOSITORY: "demo/tool" }, run).state, "conflict");
   assert.equal(inspect({ ...input, WORKFLOW_NOTES: "" }, run).state, "conflict");
+  assert.equal(inspect({ ...input, CHECKSUMS: "SHA256SUMS", ARCHIVES: "app.zip" }, run).state, "conflict");
+  release.immutable = false;
+  assert.equal(inspect(input, run).state, "conflict");
+  release.immutable = true;
+  tag.sha = "b".repeat(40);
+  assert.equal(inspect(input, run).state, "conflict");
+  tag.sha = sha;
+  subject.push(source);
+  assert.equal(inspect(input, run).state, "conflict");
+  subject.pop();
   source.digest.sha1 = "b".repeat(40);
   assert.equal(inspect(input, run).state, "conflict");
   source.digest.sha1 = sha;

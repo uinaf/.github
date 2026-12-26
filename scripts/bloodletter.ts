@@ -47,9 +47,17 @@ if (import.meta.main) {
     } else {
       assert.equal(process.argv.length, 2);
       const { GITHUB_REPOSITORY, GITHUB_SHA, TAG, CHECKSUMS, ARCHIVES, VERIFIED_PLAN } = process.env;
-      assert(GITHUB_REPOSITORY && GITHUB_SHA && TAG && CHECKSUMS && ARCHIVES && VERIFIED_PLAN);
-      execFileSync("./bloodletter", ["verify", GITHUB_REPOSITORY, TAG, GITHUB_SHA, CHECKSUMS, ARCHIVES],
+      assert(GITHUB_REPOSITORY && GITHUB_SHA && TAG && VERIFIED_PLAN);
+      const run = (...args: string[]) => execFileSync("./bloodletter", args,
         { cwd, timeout: 300_000, stdio: "inherit" });
+      if (GITHUB_REPOSITORY === "uinaf/.github") {
+        assert(!CHECKSUMS && !ARCHIVES);
+        run("prepare-workflow", GITHUB_REPOSITORY, TAG, GITHUB_SHA);
+        run("inspect");
+      } else {
+        assert(CHECKSUMS && ARCHIVES);
+        run("verify", GITHUB_REPOSITORY, TAG, GITHUB_SHA, CHECKSUMS, ARCHIVES);
+      }
       comparePlans(readFileSync(join(cwd, "verified.json"), "utf8"), VERIFIED_PLAN);
     }
   } finally {

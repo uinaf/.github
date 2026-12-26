@@ -7,6 +7,12 @@ Repository-local files take precedence.
 
 ## Pinning
 
+This repository publishes only its source and notes. Its [release workflow](.github/workflows/release.yml)
+passes the notes artifact ID and tag to the publisher. Inspection compares the
+original `WORKFLOW_NOTES` file with the release body and checks the signed commit.
+Re-run failed jobs only. A full rerun on a tagged commit stops at planning.
+If a tag or draft is incomplete, [reconcile it first](#publish-cli-archives).
+
 A push to `main` with a releasable Conventional Commit tags a release. Pin
 every workflow and action here to that release's commit, with the tag as the
 comment, and let the [Renovate preset](#renovate) move the pins:
