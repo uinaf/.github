@@ -24,7 +24,7 @@ uses: uinaf/.github/.github/actions/scan@<sha> # vX.Y.Z
 
 For a CLI with an existing immutable release, call [plan-cli.yml](.github/workflows/plan-cli.yml)
 with `contents: read`. Skip builds when its `version` output is empty. Otherwise
-include `notes.md` from the `notes` artifact in the payload. Before 1.0, a
+include `notes.md` from the `notes-id` artifact output in the payload. Before 1.0, a
 breaking change increments the minor version.
 
 Call [publish-cli.yml](.github/workflows/publish-cli.yml) from a `publish` job
