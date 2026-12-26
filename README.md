@@ -61,7 +61,7 @@ exists, the next eligible push can release the pending changes.
    For a flat artifact, repeat [`prepare`](https://github.com/uinaf/bloodletter#publish-from-github-actions)
    with the original input order. Compare the tag target with the run commit.
 2. Check each archive's build attestation against the caller workflow, commit
-   and `refs/heads/main`. For a draft, check its ID against the creation response,
+   and `refs/heads/main`. For a draft, check its ID against `Draft creation response ID` in the publisher log,
    its marker against the run ID and plan digest, and every upload against the plan.
 3. Stop if the creation response is missing, any write is ambiguous or any
    evidence differs. Escalate to a maintainer. A rerun cannot finish a partial
