@@ -72,6 +72,27 @@ Oxlint keep the base preset.
 
 ## Release an npm package
 
+For a public Vite+ package named `@owner/repo` with an existing immutable
+stable release, use [publish-npm](.github/workflows/publish-npm.yml).
+Keep the caller in `.github/workflows/release.yml` on `main`. Configure npm
+trusted publishing for that file, the `release` environment and direct publication.
+The package builds with `prepublishOnly` and must export its root.
+
+```yaml
+release:
+  needs: verify
+  permissions:
+    contents: write
+    id-token: write
+  uses: uinaf/.github/.github/workflows/publish-npm.yml@<sha>
+```
+
+Queue main pushes without cancellation. If publication stops after tagging,
+rerun failed jobs in the original run. An unfinished tag blocks later releases.
+Inspect any mismatch or expired artifact before proceeding.
+
+### Existing callers with a GitHub App
+
 ```yaml
 release:
   needs: [verify]

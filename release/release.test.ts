@@ -1,0 +1,111 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test, { type TestContext } from "node:test";
+import { plan } from "./plan.ts";
+import { digest, publication, verifyArchive, verifySource } from "./publish.ts";
+
+function scratch(t: TestContext) {
+  const dir = mkdtempSync(join(tmpdir(), "release-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+const repo = "example/library";
+const name = "@example/library";
+const candidate = { PREVIOUS: "v1.0.0", VERSION: "1.0.1", DIGEST: "ab".repeat(64) };
+
+test("plan from protected history even when main advances", async (t) => {
+  const dir = scratch(t);
+  const git = (...args: string[]) =>
+    execFileSync(
+      "git",
+      [
+        "-c",
+        "user.name=test",
+        "-c",
+        "user.email=test@example.org",
+        "-c",
+        "commit.gpgSign=false",
+        "-c",
+        "tag.gpgSign=false",
+        ...args,
+      ],
+      { cwd: dir, encoding: "utf8" },
+    ).trim();
+  function commit(message: string) {
+    git("commit", "--allow-empty", "-m", message);
+    git("update-ref", "refs/remotes/origin/main", "HEAD");
+    return git("rev-parse", "HEAD");
+  }
+  git("init", "-b", "main");
+  commit("feat: first release");
+  git("tag", "v1.0.0");
+  const docs = commit("docs: explain setup");
+  const fix = commit("fix: correct behavior");
+  const feature = commit("feat: add function");
+  const breaking = commit("feat!: remove function\n\nBREAKING CHANGE: removed function");
+  const next = (sha: string) => plan(dir, repo, "v1.0.0", sha);
+  assert.equal(await next(docs), undefined);
+  const patch = await next(fix);
+  assert.equal(patch?.version, "1.0.1");
+  assert.match(patch.notes, /correct behavior/);
+  assert.equal((await next(feature))?.version, "1.1.0");
+  assert.equal((await next(breaking))?.version, "2.0.0");
+  git("tag", "v2.0.0");
+  await assert.rejects(next(fix), /Reconcile/);
+  assert.equal(await plan(dir, repo, "v2.0.0", fix), undefined);
+  await assert.rejects(plan(dir, repo, "main", fix), /stable tag/);
+});
+
+test("only publish missing versions from the expected baseline", () => {
+  const registry = (latest: string, versions = {}) => ({ "dist-tags": { latest }, versions });
+  const integrity = "sha512-" + Buffer.from(candidate.DIGEST, "hex").toString("base64");
+  const versions = { "1.0.1": { dist: { integrity } } };
+  assert.equal(publication(registry("1.0.0"), candidate), "publish");
+  assert.equal(publication(registry("1.0.1", versions), candidate), "complete");
+  assert.throws(() => publication(registry("1.0.2"), candidate), /baseline/);
+  assert.throws(() => publication(registry("1.0.2", versions), candidate), /latest/);
+  assert.throws(() => publication(registry("1.0.1", versions), { ...candidate, DIGEST: "ff" }), /mismatch/);
+  assert.throws(() => publication({}, candidate));
+});
+
+test("check the tested bytes, package identity and registry before publishing", (t) => {
+  const dir = scratch(t);
+  const archive = join(dir, "package.tgz");
+  const publishConfig = { access: "public", registry: "https://registry.npmjs.org/" };
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ name, version: "1.0.1", publishConfig }));
+  execFileSync("npm", ["pack", "--ignore-scripts", "--silent"], { cwd: dir });
+  const path = join(dir, "example-library-1.0.1.tgz");
+  const release = { ...candidate, DIGEST: digest(path) };
+  verifyArchive(path, name, release);
+  assert.throws(() => verifyArchive(path, "@example/other", release));
+  assert.throws(() => verifyArchive(path, name, { ...release, VERSION: "2.0.0" }));
+  writeFileSync(archive, "changed");
+  assert.throws(() => verifyArchive(archive, name, release), /Artifact changed/);
+});
+
+test("bind npm provenance to the caller workflow, commit and archive", () => {
+  const workflow = {
+    repository: `https://github.com/${repo}`,
+    ref: "refs/heads/main",
+    path: ".github/workflows/release.yml",
+  };
+  const buildDefinition = {
+    externalParameters: { workflow },
+    resolvedDependencies: [{ digest: { gitCommit: "source" } }],
+  };
+  const subject = [{ digest: { sha512: candidate.DIGEST } }];
+  const payload = Buffer.from(JSON.stringify({ subject, predicate: { buildDefinition } })).toString("base64");
+  const data = {
+    attestations: [
+      { predicateType: "https://slsa.dev/provenance/v1", bundle: { dsseEnvelope: { payload } } },
+    ],
+  };
+  verifySource(data, repo, "source", candidate.DIGEST);
+  assert.throws(() => verifySource(data, repo, "different", candidate.DIGEST));
+  assert.throws(() => verifySource(data, "example/other", "source", candidate.DIGEST));
+  assert.throws(() => verifySource(data, repo, "source", "other"));
+});
