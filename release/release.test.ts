@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { smoke } from "./package.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,6 +17,102 @@ function scratch(t: TestContext) {
 const repo = "example/library";
 const name = "@example/library";
 const candidate = { PREVIOUS: "v1.0.0", VERSION: "1.0.1", DIGEST: "ab".repeat(64) };
+
+function finalize(t: TestContext, scenario: string) {
+  const cwd = scratch(t);
+  mkdirSync(join(cwd, "payload"));
+  mkdirSync(join(cwd, "package"));
+  writeFileSync(
+    join(cwd, "package/package.json"),
+    JSON.stringify({ name, version: "2.0.0", publishConfig: { access: "public" } }),
+  );
+  execFileSync("tar", ["-czf", "payload/package.tgz", "package"], { cwd });
+  writeFileSync(join(cwd, "events"), "");
+  const result = spawnSync(
+    process.execPath,
+    [
+      "--import",
+      new URL("./visibility.fixture.ts", import.meta.url).href,
+      join(import.meta.dirname, "publish.ts"),
+      "github",
+    ],
+    {
+      cwd,
+      encoding: "utf8",
+      timeout: 10000,
+      env: {
+        PATH: process.env.PATH,
+        HOME: cwd,
+        SCENARIO: scenario,
+        GITHUB_REPOSITORY: repo,
+        GITHUB_SHA: "a".repeat(40),
+        SIGNER_SHA: "b".repeat(40),
+        GITHUB_REF: "refs/heads/main",
+        PREVIOUS: "v1.0.7",
+        VERSION: "2.0.0",
+        DIGEST: digest(join(cwd, "payload/package.tgz")),
+      },
+    },
+  );
+  const events = readFileSync(join(cwd, "events"), "utf8").split("\n").filter(Boolean);
+  return { ...result, events };
+}
+
+test("npm takes 76 seconds to expose the version", (t) => {
+  const result = finalize(t, "npm");
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(
+    result.events.filter((e) => !e.startsWith("wait")),
+    ["create", "verify"],
+  );
+});
+
+test("GitHub publishes before the release attestation appears", (t) => {
+  const result = finalize(t, "github");
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(result.events, ["create", "verify", "wait 2000", "verify"]);
+});
+
+test("missing npm evidence eventually stops without writing", (t) => {
+  const result = finalize(t, "expired");
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Waiting for npm publication/);
+  assert(result.events.every((e) => e.startsWith("wait")));
+  assert.equal(result.events.at(-1), "wait 180000");
+});
+
+test("missing GitHub evidence stops after one release write", (t) => {
+  const result = finalize(t, "missing");
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Waiting for v2.0.0 release attestation/);
+  assert.equal(result.events.filter((e) => e === "create").length, 1);
+  assert.deepEqual(result.events.slice(-2), ["wait 60000", "verify"]);
+});
+
+test("a stale latest pointer after creation only retries reads", (t) => {
+  const result = finalize(t, "latest");
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(result.events, ["create", "wait 2000", "verify"]);
+});
+
+test("an already complete release needs no writes or waits", (t) => {
+  const result = finalize(t, "complete");
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(result.events, ["verify"]);
+});
+
+for (const [scenario, message] of Object.entries({
+  digest: "Archive mismatch",
+  signer: "Wrong signer",
+  signature: "Invalid release signature",
+})) {
+  test(`stop immediately on a ${scenario} mismatch`, (t) => {
+    const result = finalize(t, scenario);
+    assert.equal(result.status, 1);
+    assert(result.stderr.includes(message), result.stderr);
+    assert.deepEqual(result.events, scenario === "signature" ? ["create", "verify"] : []);
+  });
+}
 
 test("plan from protected history even when main advances", async (t) => {
   const dir = scratch(t);
