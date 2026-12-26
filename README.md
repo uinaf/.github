@@ -24,7 +24,7 @@ uses: uinaf/.github/.github/actions/scan@<sha> # vX.Y.Z
 
 For a CLI with an existing immutable release, call [plan-cli.yml](.github/workflows/plan-cli.yml)
 with `contents: read`. Skip builds when its `version` output is empty. Otherwise
-include `notes.md` from the `notes-id` artifact output in the payload. Before 1.0, a
+keep the `notes-id` output for publication. Before 1.0, a
 breaking change increments the minor version.
 
 Call [publish-cli.yml](.github/workflows/publish-cli.yml) from a `publish` job
@@ -40,11 +40,23 @@ root. Pass `notes-id` from the planner and the same `tag`, `checksums` and
 For a [prepared payload](https://github.com/uinaf/bloodletter#publish-from-github-actions),
 pass only `artifact-id`. Grant `contents: write`, `actions: read` and `attestations: read`.
 The publisher verifies its own binary before checking the caller’s archives.
-It never checks out the caller. Follow publication with the read-only check below.
+It never checks out the caller. Run the read-only check below only when
+`needs.publish.outputs.state == 'complete'`. If `main` advances before tag
+reservation, the publisher returns `superseded` and leaves publication to the next run.
 
 Rerun failed jobs with the original artifact. After a possible write, the
 publisher can confirm a complete release. A reserved tag or partial draft
 requires inspection. Never delete a draft, move a tag or rebuild to retry.
+
+1. Stop further writes. Recover the original notes and archives by artifact ID.
+   For a flat artifact, repeat [`prepare`](https://github.com/uinaf/bloodletter#publish-from-github-actions)
+   with the original input order. Compare the tag target with the run commit.
+2. Check each archive's build attestation against the caller workflow, commit
+   and `refs/heads/main`. For a draft, check its ID against the creation response,
+   its marker against the run ID and plan digest, and every upload against the plan.
+3. Stop if the creation response is missing, any write is ambiguous or any
+   evidence differs. Escalate to a maintainer. A rerun cannot finish a partial
+   draft. After reconciliation, verify the immutable release before updating Homebrew.
 
 ## Inspect a published CLI release
 

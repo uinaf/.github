@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { inspect } from "./inspect-release.ts";
+import { comparePlans, install } from "./bloodletter.ts";
 
 const cwd = mkdtempSync(join(tmpdir(), "release-check-"));
 const source = {
@@ -33,6 +34,14 @@ try {
   check([], { ...source, VERIFIED_PLAN: verified }, true);
 
   mkdirSync(join(cwd, "payload"));
+  install(cwd);
+  const payload = join(cwd, "payload");
+  execFileSync("gh", ["release", "download", source.TAG, "-R", source.GITHUB_REPOSITORY, "--dir", "input"],
+    { cwd: payload, timeout: 60_000 });
+  execFileSync("../bloodletter", ["prepare", source.GITHUB_REPOSITORY, source.TAG, source.GITHUB_SHA,
+    source.CHECKSUMS, source.ARCHIVES], { cwd: payload, timeout: 30_000 });
+  comparePlans(readFileSync(join(payload, "verified.json"), "utf8"), verified);
+
   writeFileSync(join(cwd, "payload/package.tgz"), "changed");
   check(["inspect-npm"], {
     ...source,
