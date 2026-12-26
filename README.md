@@ -22,6 +22,11 @@ uses: uinaf/.github/.github/actions/scan@<sha> # vX.Y.Z
 
 ## Publish CLI archives
 
+For a CLI with an existing immutable release, call [plan-cli.yml](.github/workflows/plan-cli.yml)
+with `contents: read`. Skip builds when its `version` output is empty. Otherwise
+include `notes.md` from the `notes-id` artifact output in the payload. Before 1.0, a
+breaking change increments the minor version.
+
 Call [publish-cli.yml](.github/workflows/publish-cli.yml) from a `publish` job
 in `.github/workflows/release.yml` on pushes to `main`. Serialize release runs.
 Build and test without write access. Attest the tested archives in a separate job

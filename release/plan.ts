@@ -6,7 +6,21 @@ import semver from "semver";
 const preset = { preset: "conventionalcommits" };
 const stable = /^v\d+\.\d+\.\d+$/;
 
-export async function plan(directory: string, repository: string, gitTag: string, gitHead: string) {
+export function latest(repository: string) {
+  return execFileSync(
+    "gh",
+    ["api", `repos/${repository}/releases/latest`, "--jq", "select(.immutable).tag_name"],
+    { encoding: "utf8", timeout: 30_000 },
+  ).trim();
+}
+
+export async function plan(
+  directory: string,
+  repository: string,
+  gitTag: string,
+  gitHead: string,
+  policy: "semver" | "cli" = "semver",
+) {
   const git = (...args: string[]) => execFileSync("git", args, { cwd: directory, encoding: "utf8" }).trim();
   const version = gitTag.slice(1);
   if (!stable.test(gitTag) || !semver.valid(version)) throw new Error(`Expected a stable tag: ${gitTag}`);
@@ -38,7 +52,8 @@ export async function plan(directory: string, repository: string, gitTag: string
   const type = await analyzeCommits(preset, context);
   if (type === null) return;
   if (type !== "patch" && type !== "minor" && type !== "major") throw new Error("Invalid release type");
-  const next = semver.inc(version, type);
+  const early = policy === "cli" && semver.major(version) === 0;
+  const next = semver.inc(version, early && type === "major" ? "minor" : type);
   if (!next) throw new Error(`Cannot increment ${version}`);
   const nextRelease = { gitTag: `v${next}`, gitHead, version: next };
   const notes = await generateNotes(preset, { ...context, nextRelease });

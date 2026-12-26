@@ -138,7 +138,12 @@ test("plan from protected history even when main advances", async (t) => {
     return git("rev-parse", "HEAD");
   }
   git("init", "-b", "main");
-  commit("feat: first release");
+  const first = commit("feat: first release");
+  git("tag", "v0.1.0");
+  const early = commit("feat!: replace command\n\nBREAKING CHANGE: replaced command");
+  assert.equal((await plan(dir, repo, "v0.1.0", early, "cli"))?.version, "0.2.0");
+  assert.equal((await plan(dir, repo, "v0.1.0", early))?.version, "1.0.0");
+  assert.equal(await plan(dir, repo, "v0.1.0", first, "cli"), undefined);
   git("tag", "v1.0.0");
   const docs = commit("docs: explain setup");
   const fix = commit("fix: correct behavior");
@@ -151,6 +156,7 @@ test("plan from protected history even when main advances", async (t) => {
   assert.match(patch.notes, /correct behavior/);
   assert.equal((await next(feature))?.version, "1.1.0");
   assert.equal((await next(breaking))?.version, "2.0.0");
+  assert.equal((await plan(dir, repo, "v1.0.0", breaking, "cli"))?.version, "2.0.0");
   git("tag", "v2.0.0");
   await assert.rejects(next(fix), /Reconcile/);
   assert.equal(await plan(dir, repo, "v2.0.0", fix), undefined);
