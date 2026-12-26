@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { inspect } from "./inspect-release.ts";
 import { comparePlans, verifyArchive } from "./bloodletter.ts";
 
@@ -139,6 +139,88 @@ test("rejects paths, duplicate names and flags before calling gh", () => {
       "conflict",
     );
   }
+});
+
+const missingTag = `no attestations for tag v1.0.0 (sha1:${sha})`;
+const missingRelease = "no attestations found for release v1.0.0 in tool";
+
+function fakeTime(t: TestContext) {
+  const waits: number[] = [];
+  t.mock.method(Atomics, "wait", (_array: Int32Array, _index: number, _value: number, ms: number) => {
+    waits.push(ms);
+    if (waits.length > 5) throw new Error("Exceeded retry budget");
+    return "timed-out";
+  });
+  return waits;
+}
+
+function rejected(stderr: string, status = 1) {
+  return Object.assign(new Error("verification failed"), { status, stderr: `${stderr}\n` });
+}
+
+test("only release verification repeats while evidence appears", (t) => {
+  const waits = fakeTime(t);
+  const f = fixture();
+  const calls: string[] = [];
+  const errors = [rejected(missingTag), rejected(missingRelease)];
+  const result = inspect(env, (...args) => {
+    calls.push(args[0] === "api" ? "api" : args.slice(0, 2).join(" "));
+    if (args[0] === "release" && args[1] === "verify" && errors.length) throw errors.shift();
+    return f.run(...args);
+  });
+  assert.deepEqual(result, { state: "complete" });
+  assert.deepEqual(waits, [2000, 4000]);
+  assert.deepEqual(calls, [
+    "api", "api", "release verify", "release verify", "release verify",
+    "release download", "attestation verify", "attestation verify",
+  ]);
+});
+
+test("missing release evidence stays unverified after 60 seconds of backoff", (t) => {
+  const waits = fakeTime(t);
+  const f = fixture();
+  let attempts = 0;
+  const result = inspect(env, (...args) => {
+    if (args[0] === "release" && args[1] === "verify") {
+      attempts++;
+      throw rejected(missingRelease);
+    }
+    return f.run(...args);
+  });
+  assert.deepEqual(result, { state: "unverified", reason: "verification failed" });
+  assert.deepEqual(waits, [2000, 4000, 8000, 16000, 30000]);
+  assert.equal(attempts, 6);
+});
+
+test("permanent failures and archive verification never retry", (t) => {
+  const waits = fakeTime(t);
+  for (const [command, message] of [
+    ["release", "invalid signature"],
+    ["release", `${missingTag}\ninvalid signature`],
+    ["release", missingTag.replace(sha, "b".repeat(40))],
+    ["release", missingRelease.replace("tool", "other")],
+    ["release", missingRelease.replace("v1", "v2")],
+    ["attestation", missingTag],
+  ]) {
+    const f = fixture();
+    const result = inspect(env, (...args) => {
+      if (args[0] === command && args[1] === "verify") throw rejected(message);
+      return f.run(...args);
+    });
+    assert.equal(result.state, "unverified");
+    assert.deepEqual(waits, []);
+  }
+});
+
+test("a different exit status ends a pending retry as unresolved", (t) => {
+  const waits = fakeTime(t);
+  const f = fixture();
+  const result = inspect(env, (...args) => {
+    if (args[0] === "release" && args[1] === "verify") throw rejected(missingTag, waits.length ? 2 : 1);
+    return f.run(...args);
+  });
+  assert.equal(result.state, "unresolved");
+  assert.deepEqual(waits, [2000]);
 });
 
 test("an attestation timeout leaves verification unresolved", () => {

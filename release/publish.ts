@@ -70,21 +70,28 @@ export function verifyArchive(path: string, name: string, release: Candidate) {
 
 class Pending extends Error {}
 
-async function waitForEvidence(seconds: number, check: () => Promise<void> | void) {
-  for (let backoff = 2; ; backoff = Math.min(30, backoff * 2)) {
-    try {
-      return await check();
-    } catch (error) {
-      if (!(error instanceof Pending) || seconds <= 0) throw error;
-      const wait = Math.min(backoff, seconds);
-      console.log(`${error.message}; checking again in ${wait}s`);
-      await delay(wait * 1000);
-      seconds -= wait;
-    }
+export function* backoffSeconds(seconds: number) {
+  for (let backoff = 2; seconds > 0; backoff = Math.min(30, backoff * 2)) {
+    const wait = Math.min(backoff, seconds);
+    yield wait;
+    seconds -= wait;
   }
 }
 
-function missingAttestation(error: unknown, tag: string, sha: string, repository: string) {
+async function waitForEvidence(seconds: number, check: () => Promise<void> | void) {
+  for (const wait of backoffSeconds(seconds)) {
+    try {
+      return await check();
+    } catch (error) {
+      if (!(error instanceof Pending)) throw error;
+      console.log(`${error.message}; checking again in ${wait}s`);
+      await delay(wait * 1000);
+    }
+  }
+  return check();
+}
+
+export function missingAttestation(error: unknown, tag: string, sha: string, repository: string) {
   if (!(error instanceof Error && "status" in error && error.status === 1 && "stderr" in error)) return false;
   const message = String(error.stderr).trim();
   return (

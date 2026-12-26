@@ -6,10 +6,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const repo = "uinaf/bloodletter";
-const version = "0.4.0";
-const commit = "5faef483adbec9cc4676c15a55defd4caf05f6da";
+const version = "0.5.1";
+const commit = "5eb7a6f9bdfee7aab41aebec93e7bc8d2f7348a3";
 const archive = `bloodletter-${version}-linux-x64.tar.gz`;
-const digest = "8b4ab1b60747d45ba905ba2e4e1754b0fccdfe93799e204b9dd880251b4e7ea3";
+const digest = "1885d410bce4ad1b84db9f3911c0c5698314037495db412900ca507e967348f2";
 
 export function verifyArchive(bytes: Buffer) {
   assert.equal(createHash("sha256").update(bytes).digest("hex"), digest, "Unexpected bloodletter archive");
@@ -26,25 +26,30 @@ export function comparePlans(actual: string, expected: string) {
   assert.deepEqual(ordered(actual), ordered(expected));
 }
 
-if (import.meta.main) {
-  const cwd = mkdtempSync(join(tmpdir(), "bloodletter-"));
+export function install(cwd: string) {
   function run(program: string, ...args: string[]) {
     execFileSync(program, args, { cwd, timeout: 90_000, stdio: "inherit" });
   }
+  run("gh", "release", "download", `v${version}`, "-R", repo, "--pattern", archive);
+  verifyArchive(readFileSync(join(cwd, archive)));
+  run("gh", "release", "verify-asset", `v${version}`, archive, "-R", repo);
+  run("gh", "attestation", "verify", archive, "-R", repo, "--source-digest", commit,
+    "--source-ref", "refs/heads/main", "--signer-workflow", `${repo}/.github/workflows/release.yml`);
+  run("tar", "-xzf", archive, "bloodletter");
+}
+
+if (import.meta.main) {
+  const cwd = mkdtempSync(join(tmpdir(), "bloodletter-"));
   try {
-    run("gh", "release", "download", `v${version}`, "-R", repo, "--pattern", archive);
-    verifyArchive(readFileSync(join(cwd, archive)));
-    run("gh", "release", "verify-asset", `v${version}`, archive, "-R", repo);
-    run("gh", "attestation", "verify", archive, "-R", repo, "--source-digest", commit,
-      "--source-ref", "refs/heads/main", "--signer-workflow", `${repo}/.github/workflows/release.yml`);
-    run("tar", "-xzf", archive, "bloodletter");
+    install(cwd);
     if (process.argv[2] === "inspect-npm") {
       execFileSync(join(cwd, "bloodletter"), ["inspect-npm"], { stdio: "inherit" });
     } else {
       assert.equal(process.argv.length, 2);
       const { GITHUB_REPOSITORY, GITHUB_SHA, TAG, CHECKSUMS, ARCHIVES, VERIFIED_PLAN } = process.env;
       assert(GITHUB_REPOSITORY && GITHUB_SHA && TAG && CHECKSUMS && ARCHIVES && VERIFIED_PLAN);
-      run("./bloodletter", "verify", GITHUB_REPOSITORY, TAG, GITHUB_SHA, CHECKSUMS, ARCHIVES);
+      execFileSync("./bloodletter", ["verify", GITHUB_REPOSITORY, TAG, GITHUB_SHA, CHECKSUMS, ARCHIVES],
+        { cwd, timeout: 300_000, stdio: "inherit" });
       comparePlans(readFileSync(join(cwd, "verified.json"), "utf8"), VERIFIED_PLAN);
     }
   } finally {

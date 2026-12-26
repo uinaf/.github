@@ -2,11 +2,25 @@ name: Publish CLI archives
 
 on:
   workflow_call:
+    outputs:
+      state:
+        description: Only complete releases are ready for inspection
+        value: ${{ jobs.publish.outputs.state }}
     inputs:
       artifact-id:
-        description: Same-run artifact containing verified.json, notes.md and input/
+        description: Same-run artifact containing a prepared payload or the tested archives and checksums
         type: string
         required: true
+      notes-id:
+        description: Plan artifact ID for a flat archive set
+        type: string
+      tag:
+        type: string
+      checksums:
+        type: string
+      archives:
+        description: Expected archive names, one per line
+        type: string
 
 permissions: {}
 
@@ -17,6 +31,8 @@ concurrency:
 
 jobs:
   publish:
+    outputs:
+      state: ${{ steps.release.outputs.state }}
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -25,26 +41,48 @@ jobs:
       attestations: read
       contents: write
     env:
-      ARCHIVE: bloodletter-0.4.0-linux-x64.tar.gz
+      ARCHIVE: bloodletter-0.5.1-linux-x64.tar.gz
       GH_REPO: uinaf/bloodletter
     steps:
-      - run: gh release download v0.4.0 --pattern "$ARCHIVE"
+      - run: gh release download v0.5.1 --pattern "$ARCHIVE"
         env: &auth
           GH_TOKEN: ${{ github.token }}
-      - run: gh release verify-asset v0.4.0 "$ARCHIVE"
+      - run: sha256sum --check <<< '1885d410bce4ad1b84db9f3911c0c5698314037495db412900ca507e967348f2  bloodletter-0.5.1-linux-x64.tar.gz'
+      - run: gh release verify-asset v0.5.1 "$ARCHIVE"
         env: *auth
-      - run: gh attestation verify "$ARCHIVE" -R "$GH_REPO" --source-ref refs/heads/main --source-digest 5faef483adbec9cc4676c15a55defd4caf05f6da --signer-workflow uinaf/bloodletter/.github/workflows/release.yml
+      - run: gh attestation verify "$ARCHIVE" -R "$GH_REPO" --source-ref refs/heads/main --source-digest 5eb7a6f9bdfee7aab41aebec93e7bc8d2f7348a3 --signer-workflow uinaf/bloodletter/.github/workflows/release.yml
         env: *auth
       - run: tar -xzf "$ARCHIVE" bloodletter
       - run: test "$ARTIFACT_ID" -gt 0
         env:
           ARTIFACT_ID: ${{ inputs.artifact-id }}
+      - name: Require a positive notes-id for a flat archive set
+        if: inputs.notes-id || inputs.tag || inputs.checksums || inputs.archives
+        run: test "${NOTES_ID:?notes-id is required for flat archives}" -gt 0
+        env:
+          NOTES_ID: ${{ inputs.notes-id }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ inputs.artifact-id }}
           merge-multiple: true
-          path: payload
-      - run: ../bloodletter publish
+          path: ${{ inputs.notes-id && 'payload/input' || 'payload' }}
+      - if: inputs.notes-id
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ inputs.notes-id }}
+          merge-multiple: true
+          path: notes
+      - if: inputs.notes-id
+        run: mv notes/notes.md payload/notes.md
+      - if: inputs.notes-id
+        working-directory: payload
+        env:
+          TAG: ${{ inputs.tag }}
+          CHECKSUMS: ${{ inputs.checksums }}
+          ARCHIVES: ${{ inputs.archives }}
+        run: ../bloodletter prepare "$GITHUB_REPOSITORY" "$TAG" "$GITHUB_SHA" "$CHECKSUMS" "$ARCHIVES"
+      - id: release
+        run: ../bloodletter publish
         working-directory: payload
         env:
           GH_TOKEN: ${{ github.token }}

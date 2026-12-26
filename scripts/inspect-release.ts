@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { appendFileSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { backoffSeconds, missingAttestation } from "../release/publish.ts";
 
 function gh(...args: string[]) {
   return execFileSync("gh", args, { encoding: "utf8", timeout: 60_000, killSignal: "SIGKILL" });
@@ -17,6 +18,19 @@ function record(value: unknown): asserts value is Record<string, unknown> {
 function list(value: unknown): unknown[] {
   if (!Array.isArray(value)) throw new Error("Expected a GitHub list");
   return value;
+}
+
+function verifyRelease(run: typeof gh, tag: string, sha: string, repo: string) {
+  const verify = () => run("release", "verify", tag, "--repo", repo, "--format", "json");
+  for (const wait of backoffSeconds(60)) {
+    try {
+      return verify();
+    } catch (error) {
+      if (!missingAttestation(error, tag, sha, repo)) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, wait * 1000);
+    }
+  }
+  return verify();
 }
 
 function check(env: NodeJS.ProcessEnv, run: typeof gh, dir: string) {
@@ -51,7 +65,7 @@ function check(env: NodeJS.ProcessEnv, run: typeof gh, dir: string) {
   record(commit);
   assert.equal(commit.sha, sha, "Tag points to a different commit");
 
-  const proof: unknown = JSON.parse(run("release", "verify", tag, "--repo", repo, "--format", "json"));
+  const proof: unknown = JSON.parse(verifyRelease(run, tag, sha, repo));
   record(proof);
   record(proof.verificationResult);
   const { statement } = proof.verificationResult;
@@ -109,6 +123,7 @@ export function inspect(env: NodeJS.ProcessEnv, run = gh, verified?: (plan: Retu
     const plan = check(
       env,
       (...args) => {
+        failure = "unresolved";
         try {
           return run(...args);
         } catch (error) {
