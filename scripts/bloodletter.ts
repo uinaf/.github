@@ -32,16 +32,21 @@ if (import.meta.main) {
     execFileSync(program, args, { cwd, timeout: 90_000, stdio: "inherit" });
   }
   try {
-    const { GITHUB_REPOSITORY, GITHUB_SHA, TAG, CHECKSUMS, ARCHIVES, VERIFIED_PLAN } = process.env;
-    assert(GITHUB_REPOSITORY && GITHUB_SHA && TAG && CHECKSUMS && ARCHIVES && VERIFIED_PLAN);
     run("gh", "release", "download", `v${version}`, "-R", repo, "--pattern", archive);
     verifyArchive(readFileSync(join(cwd, archive)));
     run("gh", "release", "verify-asset", `v${version}`, archive, "-R", repo);
     run("gh", "attestation", "verify", archive, "-R", repo, "--source-digest", commit,
       "--source-ref", "refs/heads/main", "--signer-workflow", `${repo}/.github/workflows/release.yml`);
     run("tar", "-xzf", archive, "bloodletter");
-    run("./bloodletter", "verify", GITHUB_REPOSITORY, TAG, GITHUB_SHA, CHECKSUMS, ARCHIVES);
-    comparePlans(readFileSync(join(cwd, "verified.json"), "utf8"), VERIFIED_PLAN);
+    if (process.argv[2] === "inspect-npm") {
+      execFileSync(join(cwd, "bloodletter"), ["inspect-npm"], { stdio: "inherit" });
+    } else {
+      assert.equal(process.argv.length, 2);
+      const { GITHUB_REPOSITORY, GITHUB_SHA, TAG, CHECKSUMS, ARCHIVES, VERIFIED_PLAN } = process.env;
+      assert(GITHUB_REPOSITORY && GITHUB_SHA && TAG && CHECKSUMS && ARCHIVES && VERIFIED_PLAN);
+      run("./bloodletter", "verify", GITHUB_REPOSITORY, TAG, GITHUB_SHA, CHECKSUMS, ARCHIVES);
+      comparePlans(readFileSync(join(cwd, "verified.json"), "utf8"), VERIFIED_PLAN);
+    }
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
