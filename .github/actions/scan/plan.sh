@@ -32,7 +32,7 @@ complete() {
 for step in --deepen={100,100,100,100,100} --unshallow; do
   if complete || ! shallow; then break; fi
   [[ "$BASE" =~ [1-9a-f] ]] || step=--unshallow
-  git_auth fetch --quiet --no-tags "$step" origin "$(git rev-parse HEAD)"
+  git_auth fetch --quiet --no-tags --no-auto-maintenance "$step" origin "$(git rev-parse HEAD)"
 done
 
 if [ "$GITLEAKS" = true ] || { [ "$GITLEAKS" = auto ] && [ "$PRIVATE" = true ]; }; then
