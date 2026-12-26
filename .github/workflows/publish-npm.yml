@@ -5,6 +5,11 @@ on:
 
 permissions: {}
 
+concurrency:
+  group: publish-npm-${{ github.repository }}
+  cancel-in-progress: false
+  queue: max
+
 jobs:
   tools:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -67,7 +72,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
         working-directory: project
       - id: pack
-        run: node release/package.ts
+        run: node --experimental-import-meta-resolve release/package.ts
         env:
           GH_TOKEN: ${{ github.token }}
       - id: upload

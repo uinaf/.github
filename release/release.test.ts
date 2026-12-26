@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { smoke } from "./package.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -75,7 +76,7 @@ test("only publish missing versions from the expected baseline", () => {
 test("check the tested bytes, package identity and registry before publishing", (t) => {
   const dir = scratch(t);
   const archive = join(dir, "package.tgz");
-  const publishConfig = { access: "public", registry: "https://registry.npmjs.org/" };
+  const publishConfig = { access: "public" };
   writeFileSync(join(dir, "package.json"), JSON.stringify({ name, version: "1.0.1", publishConfig }));
   execFileSync("npm", ["pack", "--ignore-scripts", "--silent"], { cwd: dir });
   const path = join(dir, "example-library-1.0.1.tgz");
@@ -85,6 +86,22 @@ test("check the tested bytes, package identity and registry before publishing", 
   assert.throws(() => verifyArchive(path, name, { ...release, VERSION: "2.0.0" }));
   writeFileSync(archive, "changed");
   assert.throws(() => verifyArchive(archive, name, release), /Artifact changed/);
+});
+
+test("import the installed ESM root and explicit subpaths from the consumer", async (t) => {
+  for (const exports of [
+    "./index.mjs",
+    { import: "./index.mjs" },
+    { ".": { import: "./index.mjs" }, "./package.json": "./package.json" },
+  ]) {
+    const dir = scratch(t);
+    const root = join(dir, "node_modules", name);
+    mkdirSync(root, { recursive: true });
+    writeFileSync(join(root, "package.json"), JSON.stringify({ name, exports }));
+    await assert.rejects(smoke(dir, name, exports), /Cannot find module/);
+    writeFileSync(join(root, "index.mjs"), "export default true;");
+    await smoke(dir, name, exports);
+  }
 });
 
 test("bind npm provenance to the caller workflow, commit and archive", () => {

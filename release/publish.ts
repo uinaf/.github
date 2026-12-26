@@ -57,7 +57,11 @@ export function verifyArchive(path: string, name: string, release: typeof candid
   const pkg = JSON.parse(manifest);
   assert.equal(pkg.name, name);
   assert.equal(pkg.version, release.VERSION);
-  assert.deepEqual(pkg.publishConfig, { access: "public", registry: "https://registry.npmjs.org/" });
+  assert.deepEqual(
+    { registry: "https://registry.npmjs.org/", ...pkg.publishConfig },
+    { access: "public", registry: "https://registry.npmjs.org/" },
+  );
+  return pkg.exports;
 }
 
 async function read(url: string, signal?: AbortSignal) {

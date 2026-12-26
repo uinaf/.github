@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "tsc --noEmit && node --test *.test.ts"
+    "test": "tsc --noEmit && node --experimental-import-meta-resolve --test *.test.ts"
   },
   "dependencies": {
     "@semantic-release/commit-analyzer": "14.0.0",
