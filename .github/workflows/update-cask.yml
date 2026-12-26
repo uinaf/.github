@@ -1,0 +1,151 @@
+name: Update Slopwake cask
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+      artifact-id:
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  prepare:
+    if: >-
+      github.repository == 'uinaf/slopwake' && github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      github.workflow_ref == 'uinaf/slopwake/.github/workflows/release.yml@refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      attestations: read
+    outputs:
+      state: ${{ steps.plan.outputs.state }}
+      base: ${{ steps.plan.outputs.base }}
+      proposal: ${{ steps.plan.outputs.proposal }}
+    steps:
+      - &tools
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          persist-credentials: false
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.15.1
+          package-manager-cache: false
+      - run: node scripts/cask.ts check
+        env:
+          VERSION: ${{ inputs.version }}
+          ARTIFACT_ID: ${{ inputs.artifact-id }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ inputs.artifact-id }}
+          merge-multiple: true
+          path: signed
+      - &tap
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: uinaf/homebrew-tap
+          ref: main
+          path: homebrew-tap
+          persist-credentials: false
+      - id: plan
+        run: node scripts/cask.ts prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+
+  audit:
+    needs: prepare
+    if: needs.prepare.outputs.state == 'changed'
+    runs-on: macos-26
+    timeout-minutes: 15
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+    permissions:
+      contents: read
+    steps:
+      - *tools
+      - *node
+      - &brew
+        uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
+      - run: brew tap uinaf/tap
+      - run: node scripts/cask.ts audit
+        env:
+          BASE: ${{ needs.prepare.outputs.base }}
+          PROPOSAL: ${{ needs.prepare.outputs.proposal }}
+      - run: brew trust --cask uinaf/tap/slopwake
+      - run: brew style --cask uinaf/tap/slopwake
+      - run: brew audit --online --strict --cask uinaf/tap/slopwake
+        env:
+          HOMEBREW_GITHUB_API_TOKEN: ${{ github.token }}
+
+  write:
+    needs: [prepare, audit]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    environment:
+      name: release
+      deployment: false
+    permissions:
+      contents: read
+    steps:
+      - *tools
+      - *node
+      - *tap
+      - run: node scripts/cask.ts stage
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          BASE: ${{ needs.prepare.outputs.base }}
+          PROPOSAL: ${{ needs.prepare.outputs.proposal }}
+      - id: commit
+        uses: pgaskin/push-signed-commits@312f771c6b38ac85bb73e8e68ed947fd6e84cba8 # v1.3.0
+        with:
+          path: homebrew-tap
+          repository: uinaf/homebrew-tap
+          branch: main
+          commit-message: "chore(slopwake): update to v${{ inputs.version }}"
+          app-id: ${{ vars.UINAF_CI_APP_CLIENT_ID }}
+          app-key: ${{ secrets.UINAF_CI_APP_PRIVATE_KEY }}
+      - run: node scripts/cask.ts readback
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAP_OID: ${{ steps.commit.outputs.pushed-oid }}
+          BASE: ${{ needs.prepare.outputs.base }}
+          PROPOSAL: ${{ needs.prepare.outputs.proposal }}
+
+  smoke:
+    needs: [prepare, write]
+    if: >-
+      !cancelled() && needs.prepare.result == 'success' &&
+      (needs.prepare.outputs.state == 'current' || needs.write.result == 'success')
+    runs-on: macos-26
+    timeout-minutes: 15
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/smoke-installed-app.sh
+          sparse-checkout-cone-mode: false
+      - *brew
+      - run: brew tap uinaf/tap
+      - run: brew trust --cask uinaf/tap/slopwake
+      - id: install
+        run: brew install --cask uinaf/tap/slopwake
+      - run: scripts/smoke-installed-app.sh /Applications/slopwake.app
+      - if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: brew uninstall --cask --zap slopwake
+      - run: test ! -e /Applications/slopwake.app
+      - run: test ! -e "$HOME/Library/Preferences/dev.uinaf.slopwake.plist"

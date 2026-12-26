@@ -49,10 +49,14 @@ export async function plan(
     lastRelease: { gitTag, version },
     options: { repositoryUrl: `https://github.com/${repository}` },
   };
-  const type = await analyzeCommits(preset, context);
+  const app = policy === "cli" && repository === "uinaf/slopwake";
+  const rules = app
+    ? { ...preset, releaseRules: [{ breaking: true, release: "major" }, { type: "refactor", release: "patch" }] }
+    : preset;
+  const type = await analyzeCommits(rules, context);
   if (type === null) return;
   if (type !== "patch" && type !== "minor" && type !== "major") throw new Error("Invalid release type");
-  const early = policy === "cli" && semver.major(version) === 0;
+  const early = policy === "cli" && !app && semver.major(version) === 0;
   const next = semver.inc(version, early && type === "major" ? "minor" : type);
   if (!next) throw new Error(`Cannot increment ${version}`);
   const nextRelease = { gitTag: `v${next}`, gitHead, version: next };
