@@ -7,7 +7,7 @@
   },
   "devDependencies": {
     "@types/node": "26.6.12",
-    "renovate": "45.51.2",
+    "renovate": "45.53.0",
     "typescript": "7.1.2"
   },
   "overrides": {
