@@ -73,9 +73,10 @@ function scan({ dir, event, base, head }, depth) {
   mkdirSync(clone);
   git(clone, "init", "-q");
   git(clone, "remote", "add", "origin", pathToFileURL(dir).href);
-  git(clone, "fetch", "-q", "--no-tags", ...(depth ? [`--depth=${depth}`] : []), "origin", head);
+  git(clone, "fetch", "-q", "--no-tags", "--no-auto-maintenance", ...(depth ? [`--depth=${depth}`] : []), "origin", head);
   git(clone, "checkout", "-q", "--detach", "FETCH_HEAD");
   const output = `${clone}.output`;
+  const trace = `${clone}.trace`;
   writeFileSync(output, "");
   const change = event === "pull_request" ? { before: "1".repeat(40), pull_request: { base: { sha: base } } } : { before: base };
   execFileSync("bash", [join(action, "plan.sh")], {
@@ -84,9 +85,11 @@ function scan({ dir, event, base, head }, depth) {
       ...env,
       ...planEnv({ github: { event_name: event, event: { ...change, repository: { private: true } } }, inputs: { gitleaks: "auto", token: "x" } }),
       GITHUB_OUTPUT: output,
+      GIT_TRACE2_EVENT: trace,
     },
     stdio: "pipe",
   });
+  assert.equal(readFileSync(trace, "utf8").includes('"maintenance","run","--auto"'), false, "fetch started automatic maintenance");
   const outputs = Object.fromEntries(readFileSync(output, "utf8").trim().split("\n").map((line) => line.split(/=(.*)/s)));
   return { ...outputs, patches: git(clone, "log", "-p", "--format=commit %H", outputs["log-opts"]) };
 }
