@@ -52,11 +52,18 @@ nonisolated let distribution = "apple-codesign-0.29.0-macos-universal"
 
 func installSigner() throws {
     let archive = "stage/tool.tar.gz"
-    try run("/usr/bin/curl", [
-        "-q", "--fail", "--location", "--proto", "=https", "--retry", "3", "--silent",
-        "--tlsv1.2", "--output", archive,
-        "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F0.29.0/\(distribution).tar.gz",
-    ])
+    for attempt in 0...3 {
+        let status = try run("/usr/bin/curl", [
+            "-q", "--location", "--proto", "=https", "--retry", "2", "--silent",
+            "--max-time", "60", "--retry-max-time", "90", "--write-out", "%{http_code}",
+            "--tlsv1.2", "--output", archive,
+            "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F0.29.0/\(distribution).tar.gz",
+        ])
+        let code = String(decoding: status, as: UTF8.self)
+        if code == "200" { break }
+        guard code == "618", attempt < 3 else { throw Failure("rcodesign download HTTP \(code)") }
+        Thread.sleep(forTimeInterval: Double(1 << attempt))
+    }
     guard try digest(archive) == "d98372d5524226ccf9dc0eda03d4e4f5826182dabb2fc3f2bd303ed9113a748d" else {
         throw Failure("rcodesign checksum mismatch")
     }

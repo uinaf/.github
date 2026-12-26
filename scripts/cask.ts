@@ -7,6 +7,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { comparePlans, install } from "./bloodletter.ts";
+import { backoffSeconds } from "../release/publish.ts";
 
 const repo = "uinaf/slopwake";
 const tap = "homebrew-tap";
@@ -28,7 +29,24 @@ export function check(env: NodeJS.ProcessEnv) {
 }
 
 function latest() {
-  return run("gh", "api", `repos/${repo}/releases/latest`, "--jq", ".tag_name");
+  return run("gh", "api", `repos/${repo}/releases/latest`, "--jq", "select(.immutable).tag_name");
+}
+
+export function isLatest(tag: string, read = latest,
+  delay = (seconds: number) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, seconds * 1000); }) {
+  const parts = (value: string) => {
+    assert.match(value, /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/);
+    return value.slice(1).split(".").map(BigInt);
+  };
+  const expected = parts(tag);
+  for (const wait of [...backoffSeconds(60), 0]) {
+    const current = parts(read());
+    const i = current.findIndex((n, index) => n !== expected[index]);
+    if (i < 0) return true;
+    if (current[i] > expected[i]) return false;
+    if (wait) delay(wait);
+  }
+  throw new Error(`GitHub has not reported ${tag} as latest`);
 }
 
 export function verifySigned(dir: string, plan: string, sha: string, version: string) {
@@ -49,7 +67,7 @@ function bloodletter(cwd: string, ...args: string[]) {
 export function prepare(version: string, sha: string, output: string,
   tools = { latest, install, bloodletter, run }, workspace = process.cwd()) {
   const tag = `v${version}`;
-  if (tools.latest() !== tag) return appendFileSync(output, "state=stale\n");
+  if (!isLatest(tag, tools.latest)) return appendFileSync(output, "state=stale\n");
   const cwd = mkdtempSync(join(tmpdir(), "cask-"));
   try {
     tools.install(cwd);
@@ -105,7 +123,7 @@ if (import.meta.main) {
     assert.equal(bytes.toString("base64"), PROPOSAL);
     if (mode === "audit") apply(run("brew", "--repository", "uinaf/tap"), BASE, bytes, false);
     else if (mode === "stage") {
-      assert.equal(latest(), `v${VERSION}`, "Release is no longer latest");
+      assert(isLatest(`v${VERSION}`), "Release is no longer latest");
       apply(tap, BASE, bytes, true);
     } else {
       assert(mode === "readback" && TAP_OID && oid.test(TAP_OID));

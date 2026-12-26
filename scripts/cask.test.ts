@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { apply, check, prepare, readback, verifySigned } from "./cask.ts";
+import { apply, check, isLatest, prepare, readback, verifySigned } from "./cask.ts";
 
 const sha = "a".repeat(40);
 const version = "1.2.3";
@@ -58,6 +58,19 @@ test("signed archive and checksum bytes must match the verified release plan", (
   }
   writeFileSync(join(dir, "extra"), "");
   assert.throws(verify, assert.AssertionError);
+});
+
+test("a delayed latest pointer waits, a newer tag skips, and missing evidence fails", () => {
+  const waits: number[] = [];
+  const delay = (seconds: number) => { waits.push(seconds); };
+  const tags = ["v1.2.9", "v1.2.10"];
+  assert(isLatest("v1.2.10", () => tags.shift() ?? "", delay));
+  assert.deepEqual(waits, [2]);
+  assert(!isLatest("v1.2.9", () => "v1.2.10", delay));
+  assert.throws(() => isLatest("v1.2.9", () => "unexpected", delay));
+  waits.length = 0;
+  assert.throws(() => isLatest("v1.2.10", () => "v1.2.9", delay), /latest/);
+  assert.equal(waits.reduce((sum, n) => sum + n, 0), 60);
 });
 
 test("stale releases skip preparation; only a new proposal goes to audit", (t) => {
