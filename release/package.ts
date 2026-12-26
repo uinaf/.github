@@ -4,7 +4,7 @@ import { pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
-import { plan } from "./plan.ts";
+import { latest, plan } from "./plan.ts";
 import { digest, target, verifyArchive } from "./publish.ts";
 
 export async function smoke(consumer: string, name: string, exports: unknown) {
@@ -21,11 +21,7 @@ export async function smoke(consumer: string, name: string, exports: unknown) {
 
 if (import.meta.main) {
   const { repository, sha, name } = target();
-  const previous = execFileSync(
-    "gh",
-    ["api", `repos/${repository}/releases/latest`, "--jq", "select(.immutable).tag_name"],
-    { encoding: "utf8" },
-  ).trim();
+  const previous = latest(repository);
   const result = await plan("project", repository, previous, sha);
   if (result) {
     execFileSync("gh", ["release", "verify", previous, "-R", repository], { stdio: "inherit" });
