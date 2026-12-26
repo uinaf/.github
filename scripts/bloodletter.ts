@@ -6,10 +6,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const repo = "uinaf/bloodletter";
-const version = "0.4.0";
-const commit = "5faef483adbec9cc4676c15a55defd4caf05f6da";
+const version = "0.5.0";
+const commit = "f025da275229354a8eeaa42f5862222dc7adb201";
 const archive = `bloodletter-${version}-linux-x64.tar.gz`;
-const digest = "8b4ab1b60747d45ba905ba2e4e1754b0fccdfe93799e204b9dd880251b4e7ea3";
+const digest = "591fa8e8c0bd1db8a263236692ba1b93920a25e597c768b316851b807624b937";
 
 export function verifyArchive(bytes: Buffer) {
   assert.equal(createHash("sha256").update(bytes).digest("hex"), digest, "Unexpected bloodletter archive");
@@ -44,7 +44,8 @@ if (import.meta.main) {
       assert.equal(process.argv.length, 2);
       const { GITHUB_REPOSITORY, GITHUB_SHA, TAG, CHECKSUMS, ARCHIVES, VERIFIED_PLAN } = process.env;
       assert(GITHUB_REPOSITORY && GITHUB_SHA && TAG && CHECKSUMS && ARCHIVES && VERIFIED_PLAN);
-      run("./bloodletter", "verify", GITHUB_REPOSITORY, TAG, GITHUB_SHA, CHECKSUMS, ARCHIVES);
+      execFileSync("./bloodletter", ["verify", GITHUB_REPOSITORY, TAG, GITHUB_SHA, CHECKSUMS, ARCHIVES],
+        { cwd, timeout: 300_000, stdio: "inherit" });
       comparePlans(readFileSync(join(cwd, "verified.json"), "utf8"), VERIFIED_PLAN);
     }
   } finally {

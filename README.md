@@ -31,10 +31,14 @@ Call [publish-cli.yml](.github/workflows/publish-cli.yml) from a `publish` job
 in `.github/workflows/release.yml` on pushes to `main`. Serialize release runs.
 Build and test without write access. Attest the tested archives in a separate job
 in the caller workflow. Enable immutable releases and protect version tags.
+Use this publisher with fewer than 99 visible releases so the draft fits on the first page.
 
-Pass the `artifact-id` from `actions/upload-artifact` in this run. Package
-[`verified.json`, `notes.md` and `input/`](https://github.com/uinaf/bloodletter#publish-from-github-actions)
-together. Grant `contents: write`, `actions: read` and `attestations: read`.
+Pass the `artifact-id` from `actions/upload-artifact` in this run. Put the
+tested `.tar.gz` archives and `SHA256SUMS` or `checksums.txt` at the artifact
+root. Pass `notes-id` from the planner and the same `tag`, `checksums` and
+`archives` as the [inspection job](#inspect-a-published-cli-release).
+For a [prepared payload](https://github.com/uinaf/bloodletter#publish-from-github-actions),
+pass only `artifact-id`. Grant `contents: write`, `actions: read` and `attestations: read`.
 The publisher verifies its own binary before checking the caller’s archives.
 It never checks out the caller. Follow publication with the read-only check below.
 
@@ -52,7 +56,8 @@ in the caller's `release.yml`. The check expects an immutable GitHub release
 with a lightweight tag and `sha256sum` output for every archive.
 
 After verification, [bloodletter](https://github.com/uinaf/bloodletter) independently
-checks the release from the expected filenames and source. The plan comparison is advisory. The workflow
+checks the release from the expected filenames and source. The advisory comparison
+supports the archive and checksum names [accepted by the publisher](#publish-cli-archives). The workflow
 checks the [pinned archive](scripts/bloodletter.ts) and its provenance before use.
 
 To inspect a past release locally with Node 26 and an authenticated GitHub CLI:
@@ -142,10 +147,14 @@ rerun failed jobs in the original run. An unfinished tag blocks later releases.
 Before creating the GitHub release, [bloodletter](https://github.com/uinaf/bloodletter)
 downloads the registry tarball and compares it with the tested archive.
 It checks npm's signed provenance against the caller commit and pinned workflow.
-If the original run can no longer
-be retried, stop and compare the tag target, npm integrity and provenance.
-Keep the tag in place. Never rebuild under a reserved version or advance
-past a mismatch without manual reconciliation.
+If the pinned inspector cannot finish, preserve the original artifact and
+release notes. Check the tag target against the run commit. Run a verified
+[`inspect-npm`](https://github.com/uinaf/bloodletter#readme) with that artifact
+and the original run's inputs, including the original signer SHA.
+Only after it returns `complete`, check for an existing GitHub release or draft.
+If neither exists, a maintainer can publish the original notes on the existing
+tag and verify the result with `gh release verify`. Stop on missing evidence
+or a mismatch. Never move the tag or rebuild under a reserved version.
 
 ### Existing callers with a GitHub App
 

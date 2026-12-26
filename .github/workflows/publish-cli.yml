@@ -4,9 +4,19 @@ on:
   workflow_call:
     inputs:
       artifact-id:
-        description: Same-run artifact containing verified.json, notes.md and input/
+        description: Same-run artifact containing a prepared payload or the tested archives and checksums
         type: string
         required: true
+      notes-id:
+        description: Plan artifact ID for a flat archive set
+        type: string
+      tag:
+        type: string
+      checksums:
+        type: string
+      archives:
+        description: Expected archive names, one per line
+        type: string
 
 permissions: {}
 
@@ -25,25 +35,45 @@ jobs:
       attestations: read
       contents: write
     env:
-      ARCHIVE: bloodletter-0.4.0-linux-x64.tar.gz
+      ARCHIVE: bloodletter-0.5.0-linux-x64.tar.gz
       GH_REPO: uinaf/bloodletter
     steps:
-      - run: gh release download v0.4.0 --pattern "$ARCHIVE"
+      - run: gh release download v0.5.0 --pattern "$ARCHIVE"
         env: &auth
           GH_TOKEN: ${{ github.token }}
-      - run: gh release verify-asset v0.4.0 "$ARCHIVE"
+      - run: sha256sum --check <<< '591fa8e8c0bd1db8a263236692ba1b93920a25e597c768b316851b807624b937  bloodletter-0.5.0-linux-x64.tar.gz'
+      - run: gh release verify-asset v0.5.0 "$ARCHIVE"
         env: *auth
-      - run: gh attestation verify "$ARCHIVE" -R "$GH_REPO" --source-ref refs/heads/main --source-digest 5faef483adbec9cc4676c15a55defd4caf05f6da --signer-workflow uinaf/bloodletter/.github/workflows/release.yml
+      - run: gh attestation verify "$ARCHIVE" -R "$GH_REPO" --source-ref refs/heads/main --source-digest f025da275229354a8eeaa42f5862222dc7adb201 --signer-workflow uinaf/bloodletter/.github/workflows/release.yml
         env: *auth
       - run: tar -xzf "$ARCHIVE" bloodletter
       - run: test "$ARTIFACT_ID" -gt 0
         env:
           ARTIFACT_ID: ${{ inputs.artifact-id }}
+      - if: inputs.notes-id || inputs.tag || inputs.checksums || inputs.archives
+        run: test "$NOTES_ID" -gt 0
+        env:
+          NOTES_ID: ${{ inputs.notes-id }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ inputs.artifact-id }}
           merge-multiple: true
-          path: payload
+          path: ${{ inputs.notes-id && 'payload/input' || 'payload' }}
+      - if: inputs.notes-id
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ inputs.notes-id }}
+          merge-multiple: true
+          path: notes
+      - if: inputs.notes-id
+        run: mv notes/notes.md payload/notes.md
+      - if: inputs.notes-id
+        working-directory: payload
+        env:
+          TAG: ${{ inputs.tag }}
+          CHECKSUMS: ${{ inputs.checksums }}
+          ARCHIVES: ${{ inputs.archives }}
+        run: ../bloodletter prepare "$GITHUB_REPOSITORY" "$TAG" "$GITHUB_SHA" "$CHECKSUMS" "$ARCHIVES"
       - run: ../bloodletter publish
         working-directory: payload
         env:
