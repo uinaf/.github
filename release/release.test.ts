@@ -243,9 +243,10 @@ test("plan from protected history even when main advances", async (t) => {
   assert.equal((await plan(dir, "uinaf/slopwake", "v0.1.0", early, "cli"))?.version, "1.0.0");
   assert.equal((await plan(dir, repo, "v0.1.0", early))?.version, "1.0.0");
   assert.equal(await plan(dir, repo, "v0.1.0", first, "cli"), undefined);
-  await assert.rejects(plan(dir, "uinaf/.github", "v0.1.0", first, "cli", "2"), /inspection/);
+  await assert.rejects(plan(dir, "uinaf/.github", "v0.1.0", first, "cli", "2"), /#recover-a-workflow-release$/);
   git("tag", "v1.0.0");
-  await assert.rejects(plan(dir, repo, "v1.0.0", first, "cli", "3"), /inspection/);
+  await assert.rejects(plan(dir, repo, "v1.0.0", first, "cli", "3"), /#inspect-a-published-cli-release$/);
+  await assert.rejects(plan(dir, repo, "v1.0.0", first, "semver", "3"), /#release-an-npm-package$/);
   const docs = commit("docs: explain setup");
   const skipped = commit("feat: hide this change [SKIP release]");
   const reverse = commit("fix: wait [release  skip]");
