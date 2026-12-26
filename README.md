@@ -58,6 +58,18 @@ requires inspection. Never delete a draft, move a tag or rebuild to retry.
    evidence differs. Escalate to a maintainer. A rerun cannot finish a partial
    draft. After reconciliation, verify the immutable release before updating Homebrew.
 
+## Release Slopwake
+
+Only `uinaf/slopwake` calls [sign-app](.github/workflows/sign-app.yml) on a
+push to `main` from `release.yml`. Build `unsigned.zip` with
+`ditto -c -k --keepParent slopwake.app unsigned.zip`. Check the
+[bundle layout](sign-app/Bundle.swift) when changing app resources.
+
+Pass the signed artifact ID through installation, attestation and publication.
+After inspection, call [update-cask](.github/workflows/update-cask.yml) with
+that ID and the planned version. If the tap advances during audit, inspect
+the current cask before retrying. Never repeat publication to repair the tap.
+
 ## Inspect a published CLI release
 
 Call [inspect-release.yml](.github/workflows/inspect-release.yml) after publication

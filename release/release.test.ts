@@ -142,10 +142,18 @@ test("plan from protected history even when main advances", async (t) => {
   git("tag", "v0.1.0");
   const early = commit("feat!: replace command\n\nBREAKING CHANGE: replaced command");
   assert.equal((await plan(dir, repo, "v0.1.0", early, "cli"))?.version, "0.2.0");
+  assert.equal((await plan(dir, "uinaf/slopwake", "v0.1.0", early, "cli"))?.version, "1.0.0");
   assert.equal((await plan(dir, repo, "v0.1.0", early))?.version, "1.0.0");
   assert.equal(await plan(dir, repo, "v0.1.0", first, "cli"), undefined);
   git("tag", "v1.0.0");
   const docs = commit("docs: explain setup");
+  for (const type of ["test", "chore", "build", "ci"]) {
+    const change = commit(`${type}: maintain tests`);
+    assert.equal(await plan(dir, "uinaf/slopwake", "v1.0.0", change, "cli"), undefined);
+  }
+  const refactor = commit("refactor: streamline wake checks");
+  assert.equal(await plan(dir, repo, "v1.0.0", refactor, "cli"), undefined);
+  assert.equal((await plan(dir, "uinaf/slopwake", "v1.0.0", refactor, "cli"))?.version, "1.0.1");
   const fix = commit("fix: correct behavior");
   const feature = commit("feat: add function");
   const breaking = commit("feat!: remove function\n\nBREAKING CHANGE: removed function");
@@ -157,7 +165,10 @@ test("plan from protected history even when main advances", async (t) => {
   assert.equal((await next(feature))?.version, "1.1.0");
   assert.equal((await next(breaking))?.version, "2.0.0");
   assert.equal((await plan(dir, repo, "v1.0.0", breaking, "cli"))?.version, "2.0.0");
+  assert.equal((await plan(dir, "uinaf/slopwake", "v1.0.0", breaking, "cli"))?.version, "2.0.0");
   git("tag", "v2.0.0");
+  const incompatible = commit("refactor!: replace wake policy\n\nBREAKING CHANGE: new wake policy");
+  assert.equal((await plan(dir, "uinaf/slopwake", "v2.0.0", incompatible, "cli"))?.version, "3.0.0");
   await assert.rejects(next(fix), /Reconcile/);
   assert.equal(await plan(dir, repo, "v2.0.0", fix), undefined);
   await assert.rejects(plan(dir, repo, "main", fix), /stable tag/);

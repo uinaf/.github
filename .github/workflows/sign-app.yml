@@ -1,0 +1,75 @@
+name: Sign Slopwake
+
+on:
+  workflow_call:
+    inputs:
+      artifact-id:
+        description: Same-run artifact containing only unsigned.zip
+        required: true
+        type: string
+      version:
+        description: Stable version without the v prefix
+        required: true
+        type: string
+    outputs:
+      artifact-id:
+        description: Signed universal archive and SHA256SUMS
+        value: ${{ jobs.sign.outputs.artifact-id }}
+
+permissions: {}
+
+jobs:
+  sign:
+    if: >-
+      github.repository == 'uinaf/slopwake' &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      github.workflow_ref == 'uinaf/slopwake/.github/workflows/release.yml@refs/heads/main'
+    runs-on: macos-26
+    timeout-minutes: 120
+    environment:
+      name: release
+      deployment: false
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+    env:
+      ARTIFACT_ID: ${{ inputs.artifact-id }}
+      RELEASE_VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: uinaf/.github
+          ref: ${{ job.workflow_sha || '0000000000000000000000000000000000000000' }}
+          path: tools
+          sparse-checkout: sign-app
+          persist-credentials: false
+      - run: /usr/bin/swiftc -swift-version 6 tools/sign-app/*.swift -o signer
+      - run: ./signer inputs
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ inputs.artifact-id }}
+          merge-multiple: true
+          path: payload
+      - run: ./signer prepare
+      - run: ./signer install
+      - run: ./signer sign
+        id: sign
+        env:
+          APPLE_DEVELOPER_ID_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_DEVELOPER_ID_CERTIFICATE_P12_BASE64 }}
+          APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD }}
+          APPLE_NOTARY_API_KEY_P8_BASE64: ${{ secrets.APPLE_NOTARY_API_KEY_P8_BASE64 }}
+          APPLE_NOTARY_API_KEY_ID: ${{ vars.APPLE_NOTARY_API_KEY_ID }}
+          APPLE_NOTARY_API_ISSUER_ID: ${{ vars.APPLE_NOTARY_API_ISSUER_ID }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+      - if: always() && steps.sign.outcome != 'skipped'
+        run: ./signer cleanup
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-${{ github.run_attempt }}
+          path: dist/
+          compression-level: 0
+          if-no-files-found: error
