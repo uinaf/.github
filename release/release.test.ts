@@ -6,7 +6,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { plan } from "./plan.ts";
-import { checkStatement, digest, publication, verifyArchive } from "./publish.ts";
+import { checkStatement, digest, publication, target, verifyArchive } from "./publish.ts";
+
+test("only the workflow planner accepts uinaf/.github", (t) => {
+  const env = process.env;
+  t.after(() => { process.env = env; });
+  process.env = { GITHUB_REF: "refs/heads/main", GITHUB_REPOSITORY: "uinaf/.github", GITHUB_SHA: "a".repeat(40) };
+  assert.equal(target("cli").repository, "uinaf/.github");
+  assert.throws(() => target());
+  process.env.GITHUB_REPOSITORY = "another/.github";
+  assert.throws(() => target("cli"));
+});
 
 function scratch(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), "release-"));

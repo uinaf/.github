@@ -6,10 +6,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const repo = "uinaf/bloodletter";
-const version = "0.7.0";
-const commit = "0bc08019f9513f963d8e426c04dc7c162b29a16a";
+const version = "0.8.0";
+const commit = "7cbabf0d95ff5831441c460fef9043a2dbd019cd";
 const archive = `bloodletter-${version}-linux-x64.tar.gz`;
-const digest = "64cd67fc90349f0ba154e7d530b2465dc404a22e1edf1002af6146cb6825d6da";
+const digest = "4d8281e19a274294e847e50c9c334430ffa61c51ff7c7a365fc89abcb1ff5c9b";
 
 export function verifyArchive(bytes: Buffer) {
   assert.equal(createHash("sha256").update(bytes).digest("hex"), digest, "Unexpected bloodletter archive");

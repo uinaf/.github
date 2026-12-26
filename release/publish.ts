@@ -11,10 +11,11 @@ function record(value: unknown): asserts value is Record<string, unknown> {
   assert(value && typeof value === "object" && !Array.isArray(value), "Expected an object");
 }
 
-export function target() {
+export function target(policy: "npm" | "cli" = "npm") {
   const { GITHUB_REPOSITORY: repository, GITHUB_SHA: sha } = process.env;
   assert.equal(process.env.GITHUB_REF, "refs/heads/main");
-  assert(repository && /^[\w-]+\/[\w-][\w.-]*$/.test(repository));
+  assert(repository && (/^[\w-]+\/[\w-][\w.-]*$/.test(repository) ||
+    (policy === "cli" && repository === "uinaf/.github")));
   assert(sha && commit.test(sha));
   return { repository, sha, name: `@${repository.toLowerCase()}` };
 }
