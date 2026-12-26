@@ -37,7 +37,7 @@ export async function smoke(consumer: string, name: string, exports: unknown, bi
 if (import.meta.main) {
   const { repository, sha, name, directory } = target();
   const previous = latest(repository);
-  const result = await plan("project", repository, previous, sha);
+  const result = await plan("project", repository, previous, sha, "semver", process.env.GITHUB_RUN_ATTEMPT);
   if (result) {
     execFileSync("gh", ["release", "verify", previous, "-R", repository], { stdio: "inherit" });
     const cwd = join("project", directory);
