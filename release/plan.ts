@@ -37,7 +37,7 @@ export async function plan(
   const common = git("merge-base", base, gitHead);
   if (common === gitHead) {
     if (attempt !== "1" && git("tag", "--points-at", gitHead).split("\n").some(tag => stable.test(tag))) {
-      throw new Error("Already tagged: rerun the failed inspection with the original artifacts");
+      throw new Error("Already tagged: use the original artifacts for inspection. See https://github.com/uinaf/.github#pinning");
     }
     return;
   }

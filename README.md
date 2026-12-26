@@ -11,7 +11,7 @@ This repository publishes only its source and notes. Its [release workflow](.git
 passes the notes artifact ID and tag to the publisher. Inspection compares the
 original `WORKFLOW_NOTES` file with the release body and checks the signed commit.
 Re-run failed jobs only. A full rerun on a tagged commit stops at planning.
-If a tag or draft is incomplete, [reconcile it first](#publish-cli-archives).
+If publication stopped, [check the original run](#recover-a-workflow-release).
 
 A push to `main` with a releasable Conventional Commit tags a release. Pin
 every workflow and action here to that release's commit, with the tag as the
@@ -47,12 +47,15 @@ For a [prepared payload](https://github.com/uinaf/bloodletter#publish-from-githu
 pass only `artifact-id`. Grant `contents: write`, `actions: read` and `attestations: read`.
 The publisher verifies its own binary before checking the caller’s archives.
 It never checks out the caller. Run the read-only check below only when
-`needs.publish.outputs.state == 'complete'`. If `main` advances before tag
-reservation, the publisher returns `superseded` and leaves publication to the next run.
+`needs.publish.outputs.state == 'complete'`. If the final read of `main` sees
+a newer commit, the publisher returns `superseded`. Publication waits for the
+next eligible push. A push after that read can still leave the tag on the verified commit.
 
 Rerun failed jobs with the original artifact. After a possible write, the
 publisher can confirm a complete release. A reserved tag or partial draft
 requires inspection. Never delete a draft, move a tag or rebuild to retry.
+Even a setup failure in the writer makes retries read-only. If no tag or draft
+exists, the next eligible push can release the pending changes.
 
 1. Stop further writes. Recover the original notes and archives by artifact ID.
    For a flat artifact, repeat [`prepare`](https://github.com/uinaf/bloodletter#publish-from-github-actions)
@@ -63,6 +66,28 @@ requires inspection. Never delete a draft, move a tag or rebuild to retry.
 3. Stop if the creation response is missing, any write is ambiguous or any
    evidence differs. Escalate to a maintainer. A rerun cannot finish a partial
    draft. After reconciliation, verify the immutable release before updating Homebrew.
+
+## Recover a workflow release
+
+For `uinaf/.github`, download `notes.md` by the original planner's artifact ID.
+There are no archives. In a clean directory with those notes, run
+`bloodletter prepare-workflow uinaf/.github TAG SHA` with the original publisher
+version, tag and run commit to recreate `verified.json`.
+
+- If the writer failed before reserving a tag and no draft exists, the next
+  eligible push can publish. A retry of the failed writer can only read.
+- If a tag exists without an immutable release, stop and escalate to a maintainer.
+  Compare the tag with the run commit and any draft with the original run ID,
+  plan digest and draft creation response ID. Missing evidence requires investigation.
+  Never move the tag, replace the draft or create a second release.
+- If publication finished, choose **Re-run failed jobs**. After a full rerun
+  blocks inspection, check the release from this repository with Node 26 and
+  an authenticated GitHub CLI. Use the original notes, tag and commit:
+
+```sh
+GITHUB_REPOSITORY=uinaf/.github GITHUB_SHA=82afc821f81e1d022a4e71f7eefe702917242687 \
+  TAG=v4.13.1 WORKFLOW_NOTES=notes.md node scripts/inspect-release.ts
+```
 
 ## Release Slopwake
 
