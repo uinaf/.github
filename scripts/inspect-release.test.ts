@@ -4,7 +4,18 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { inspect } from "./inspect-release.ts";
-import { verifyArchive } from "./bloodletter.ts";
+import { comparePlans, verifyArchive } from "./bloodletter.ts";
+
+test("independent plans may reorder assets but must agree on source, names and digests", () => {
+  const assets = [{ name: "a", digest: "one" }, { name: "b", digest: "two" }];
+  const expected = JSON.stringify({ sha: "source", assets });
+  const reversed = JSON.stringify({ sha: "source", assets: assets.toReversed() });
+  comparePlans(reversed, expected);
+  for (const field of ["source", "one", "a"]) {
+    assert.throws(() => comparePlans(reversed.replace(`"${field}"`, '"changed"'), expected), assert.AssertionError);
+  }
+  assert.throws(() => comparePlans(JSON.stringify({ sha: "source", assets: [...assets, assets[0]] }), expected), assert.AssertionError);
+});
 
 const sha = "a".repeat(40);
 const env = {

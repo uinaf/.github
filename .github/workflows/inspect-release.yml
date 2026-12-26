@@ -18,6 +18,10 @@ permissions: {}
 
 jobs:
   inspect:
+    env:
+      TAG: ${{ inputs.tag }}
+      CHECKSUMS: ${{ inputs.checksums }}
+      ARCHIVES: ${{ inputs.archives }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
@@ -36,9 +40,6 @@ jobs:
       - id: inspect
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag }}
-          CHECKSUMS: ${{ inputs.checksums }}
-          ARCHIVES: ${{ inputs.archives }}
         run: node scripts/inspect-release.ts
       - name: Compare with bloodletter
         continue-on-error: true
