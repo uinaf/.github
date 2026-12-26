@@ -1,0 +1,120 @@
+import assert, { AssertionError } from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+function gh(...args: string[]) {
+  return execFileSync("gh", args, { encoding: "utf8", timeout: 60_000, killSignal: "SIGKILL" });
+}
+
+function record(value: unknown): asserts value is Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw new Error("Expected a GitHub object");
+}
+
+function list(value: unknown): unknown[] {
+  if (!Array.isArray(value)) throw new Error("Expected a GitHub list");
+  return value;
+}
+
+function check(env: NodeJS.ProcessEnv, run: typeof gh, dir: string) {
+  const { GITHUB_REPOSITORY: repo, GITHUB_SHA: sha, TAG: tag, CHECKSUMS: checksums, ARCHIVES } = env;
+  assert(repo && /^[\w-]+\/(?!\.{1,2}$)[\w.-]+$/.test(repo), "Invalid repository");
+  assert(sha && /^[a-f0-9]{40}$/.test(sha), "Invalid source commit");
+  assert(tag && /^v\d+\.\d+\.\d+$/.test(tag), "Expected a stable tag");
+  assert(checksums && ARCHIVES, "Missing release filenames");
+  const archives = ARCHIVES.trim().split(/\r?\n/);
+  const names = [checksums, ...archives].sort();
+  assert(
+    names.every((name) => /^[a-zA-Z0-9][\w.-]*$/.test(name)),
+    "Invalid release filename",
+  );
+  assert.equal(new Set(names).size, names.length, "Duplicate filename");
+
+  const api = (path: string): unknown => JSON.parse(run("api", `repos/${repo}/${path}`));
+  const release = api(`releases/tags/${tag}`);
+  record(release);
+  assert.equal(release.immutable, true, "Release is mutable");
+  assert.deepEqual(
+    list(release.assets)
+      .map((asset) => {
+        record(asset);
+        return asset.name;
+      })
+      .sort(),
+    names,
+    "Unexpected release assets",
+  );
+  const commit = api(`commits/tags/${tag}`);
+  record(commit);
+  assert.equal(commit.sha, sha, "Tag points to a different commit");
+
+  const proof: unknown = JSON.parse(run("release", "verify", tag, "--repo", repo, "--format", "json"));
+  record(proof);
+  record(proof.verificationResult);
+  const { statement } = proof.verificationResult;
+  record(statement);
+  const subjects = list(statement.subject);
+  assert.equal(subjects.length, names.length + 1, "Unexpected signed subjects");
+  run("release", "download", tag, "--repo", repo, "--dir", dir);
+  assert.deepEqual(readdirSync(dir).sort(), names, "Unexpected download contents");
+  const assets = names.map((name) => ({
+    name,
+    digest: {
+      sha256: createHash("sha256")
+        .update(readFileSync(join(dir, name)))
+        .digest("hex"),
+    },
+  }));
+  const source = { uri: `pkg:github/${repo}@${tag}`, digest: { sha1: sha } };
+  assert.deepEqual(
+    new Set(subjects),
+    new Set([source, ...assets]),
+    "Signed release differs from expected source or downloads",
+  );
+  const lines = readFileSync(join(dir, checksums), "utf8").trimEnd().split(/\r?\n/);
+  const expected = assets
+    .filter((asset) => asset.name !== checksums)
+    .map(({ name, digest }) => `${digest.sha256}  ${name}`);
+  assert.deepEqual(lines.sort(), expected.sort(), "Checksum mismatch");
+  for (const name of archives) {
+    run(
+      "attestation",
+      "verify",
+      join(dir, name),
+      "--repo",
+      repo,
+      "--signer-workflow",
+      `${repo}/.github/workflows/release.yml`,
+      "--source-ref",
+      "refs/heads/main",
+      "--source-digest",
+      sha,
+    );
+  }
+}
+
+type Result = { state: "complete" } | { state: "conflict" | "unresolved"; reason: string };
+
+export function inspect(env: NodeJS.ProcessEnv, run = gh): Result {
+  const dir = mkdtempSync(join(tmpdir(), "inspect-release-"));
+  try {
+    check(env, run, dir);
+    return { state: "complete" };
+  } catch (error) {
+    return {
+      state: error instanceof AssertionError ? "conflict" : "unresolved",
+      reason: error instanceof Error ? error.message : String(error),
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+if (import.meta.main) {
+  const result = inspect(process.env);
+  console.log(JSON.stringify(result));
+  if (result.state !== "complete") process.exitCode = 1;
+}
