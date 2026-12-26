@@ -60,7 +60,10 @@ export async function plan(
   const rules = app
     ? { ...preset, releaseRules: [{ breaking: true, release: "major" }, { type: "refactor", release: "patch" }] }
     : preset;
-  const type = await analyzeCommits(rules, context);
+  const type = await analyzeCommits(rules, {
+    ...context,
+    commits: commits.filter(({ message }) => !/\[skip\s+release]|\[release\s+skip]/i.test(message)),
+  });
   if (type === null) return;
   if (type !== "patch" && type !== "minor" && type !== "major") throw new Error("Invalid release type");
   const early = policy === "cli" && !app && semver.major(version) === 0;

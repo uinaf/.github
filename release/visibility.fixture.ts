@@ -39,7 +39,27 @@ globalThis.fetch = async (url) => {
 };
 
 const exec = childProcess.execFileSync;
-mock.method(childProcess, "execFileSync", (program: string, args: string[]) => {
+mock.method(childProcess, "execFileSync", (program: string, args: string[], options: childProcess.ExecFileSyncOptions) => {
+  if (scenario === "pack") {
+    if (program === "gh" && args[0] === "api") return "v1.0.0";
+    if (program === "gh" && args[0] === "release" && args[1] === "verify") return "";
+    if (program === "pnpm") {
+      assert.equal(options.cwd, "project/packages/react-json-logic");
+      log(args.slice(0, 2).join(" "));
+      return exec("npm", ["--offline", ...args], options);
+    }
+    if (program === "npm") {
+      assert.deepEqual(args, ["install", "--ignore-scripts", "--no-fund", "--no-audit", `${process.cwd()}/package.tgz`]);
+      return exec("npm", ["--offline", ...args], options);
+    }
+    assert(program === "git" || program === "tar");
+    return exec(program, args, options);
+  }
+  if (program === "npm") {
+    assert.deepEqual(args, ["publish", "./payload/package.tgz", "--ignore-scripts", "--access", "public", "--provenance"]);
+    log("publish");
+    return "";
+  }
   if (program === "tar") return exec(program, args, { encoding: "utf8" });
   if (program !== "gh") throw new Error(`Unexpected program ${program}`);
   const command = args.slice(0, 2).join(" ");
@@ -49,8 +69,10 @@ mock.method(childProcess, "execFileSync", (program: string, args: string[]) => {
     case `api repos/${repository}/git/matching-refs/tags/v2.0.0`:
       return scenario === "tag-existing" ? "refs/tags/v2.0.0" : "";
     case `api repos/${repository}/git/ref/heads/main`:
-      return scenario === "tag-new" ? sha : "c".repeat(40);
+      if (scenario === "tag-race") log("main advanced");
+      return scenario === "tag-new" || scenario === "tag-race" ? sha : "c".repeat(40);
     case `api repos/${repository}/git/refs`:
+      assert.deepEqual(args.slice(2), ["-f", "ref=refs/tags/v2.0.0", "-f", `sha=${sha}`]);
       log("reserve");
       return "";
     case `api repos/${repository}/commits/tags/v2.0.0`:

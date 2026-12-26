@@ -14,7 +14,7 @@ export async function smoke(consumer: string, name: string, exports: unknown, bi
     for (const [command, path] of Object.entries(bin)) {
       assert(/^[\w-]+$/.test(command) && typeof path === "string");
       const target = realpathSync(join(root, path));
-      assert(target.startsWith(`${root}/`));
+      assert(target.startsWith(`${root}/`), "Command points outside the package");
       const installed = join(consumer, "node_modules/.bin", command);
       assert.equal(realpathSync(installed), target);
       accessSync(installed, constants.X_OK);
@@ -47,27 +47,33 @@ if (import.meta.main) {
     const hooks = ["prepublishOnly", "prepack"].filter((hook) => typeof manifest.scripts?.[hook] === "string");
     assert(hooks.length > 0, "Missing package build script");
     assert(process.env.GITHUB_OUTPUT);
-    writeFileSync(path, JSON.stringify({ ...manifest, version: result.version }, null, 2) + "\n");
+    const stamped = { ...manifest, version: result.version };
+    writeFileSync(path, JSON.stringify(stamped, null, 2) + "\n");
     const output = process.cwd();
     const pnpm = (...args: string[]) => execFileSync("pnpm", args, { cwd, stdio: "inherit" });
     for (const hook of hooks) pnpm("run", hook);
+    assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), stamped, "Build changed the package manifest");
     pnpm("pack", "--ignore-scripts", "--pack-destination", output);
     const archive = join(output, "package.tgz");
     renameSync(`${name.replace(/^@/, "").replace("/", "-")}-${result.version}.tgz`, archive);
     const hash = digest(archive);
-    const packedExports = verifyArchive(archive, name, {
+    const packed = verifyArchive(archive, name, {
       PREVIOUS: previous,
       VERSION: result.version,
       DIGEST: hash,
     });
-    assert.deepEqual(packedExports, manifest.exports, "Packed exports changed");
+    assert.deepEqual(packed, { exports: manifest.exports, bin: manifest.bin }, "Packed entry points changed");
     const consumer = mkdtempSync(join(tmpdir(), "consumer-"));
     writeFileSync(join(consumer, "package.json"), '{"private":true}');
-    const peer = JSON.parse(readFileSync("project/node_modules/vite-plus/package.json", "utf8")).version;
-    assert(typeof peer === "string" && /^\d+\.\d+\.\d+$/.test(peer));
+    const peers = [];
+    if (manifest.peerDependencies?.["vite-plus"]) {
+      const peer = JSON.parse(readFileSync("project/node_modules/vite-plus/package.json", "utf8")).version;
+      assert(typeof peer === "string" && /^\d+\.\d+\.\d+$/.test(peer));
+      peers.push(`vite-plus@${peer}`);
+    }
     execFileSync(
       "npm",
-      ["install", "--ignore-scripts", "--no-fund", "--no-audit", archive, `vite-plus@${peer}`],
+      ["install", "--ignore-scripts", "--no-fund", "--no-audit", archive, ...peers],
       { cwd: consumer, stdio: "inherit" },
     );
     await smoke(consumer, name, manifest.exports, manifest.bin);

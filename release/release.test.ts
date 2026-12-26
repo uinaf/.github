@@ -72,6 +72,7 @@ function finalize(t: TestContext, scenario: string, repository = repo, packageNa
 test("stop before reserving a superseded version but keep a previously reserved tag", (t) => {
   for (const [scenario, expected] of [
     ["tag-new", ["reserve", "state=reserved"]],
+    ["tag-race", ["main advanced", "reserve", "state=reserved"]],
     ["tag-moved", ["state=superseded"]],
     ["tag-existing", ["state=reserved"]],
   ] as const) {
@@ -79,6 +80,18 @@ test("stop before reserving a superseded version but keep a previously reserved 
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(result.events, expected);
   }
+});
+
+test("publish the tested tarball once and reject mismatched registry bytes", (t) => {
+  const fresh = finalize(t, "npm", repo, name, "npm");
+  assert.equal(fresh.status, 0, fresh.stderr);
+  assert.deepEqual(fresh.events, ["publish"]);
+  const retry = finalize(t, "complete", repo, name, "npm");
+  assert.equal(retry.status, 0, retry.stderr);
+  assert.deepEqual(retry.events, []);
+  const changed = finalize(t, "digest", repo, name, "npm");
+  assert.equal(changed.status, 1);
+  assert.deepEqual(changed.events, []);
 });
 
 test("only uinaf/react-json-logic publishes the unscoped workspace package through CI", (t) => {
@@ -165,8 +178,7 @@ for (const [scenario, message] of Object.entries({
   });
 }
 
-test("plan from protected history even when main advances", async (t) => {
-  const dir = scratch(t);
+function history(dir: string) {
   const git = (...args: string[]) =>
     execFileSync(
       "git",
@@ -189,6 +201,41 @@ test("plan from protected history even when main advances", async (t) => {
     return git("rev-parse", "HEAD");
   }
   git("init", "-b", "main");
+  return { git, commit };
+}
+
+test("build the unscoped workspace and install its versioned archive offline", (t) => {
+  const cwd = scratch(t);
+  const project = join(cwd, "project");
+  const root = join(project, "packages/react-json-logic");
+  mkdirSync(root, { recursive: true });
+  const { git, commit } = history(project);
+  commit("feat: initial");
+  git("tag", "v1.0.0");
+  const sha = commit("fix: package the workspace");
+  writeFileSync(join(root, "package.json"), JSON.stringify({
+    name: "react-json-logic", version: "1.0.0", exports: "./entry.mjs",
+    publishConfig: { access: "public" },
+    scripts: { prepublishOnly: "node build.mjs", prepack: "node check.mjs" },
+  }));
+  writeFileSync(join(root, "build.mjs"), `import {writeFileSync} from "node:fs";
+    writeFileSync("entry.mjs", "export default true;");`);
+  writeFileSync(join(root, "check.mjs"), `import "./entry.mjs";`);
+  const output = join(cwd, "result");
+  execFileSync(process.execPath, [
+    "--experimental-import-meta-resolve", "--import", new URL("./visibility.fixture.ts", import.meta.url).href,
+    join(import.meta.dirname, "package.ts"),
+  ], { cwd, timeout: 30000, env: {
+    PATH: process.env.PATH, HOME: cwd, TMPDIR: cwd, SCENARIO: "pack",
+    GITHUB_REPOSITORY: "uinaf/react-json-logic", GITHUB_SHA: sha, GITHUB_REF: "refs/heads/main", GITHUB_OUTPUT: output,
+  } });
+  assert.equal(readFileSync(join(cwd, "events"), "utf8"), "run prepublishOnly\nrun prepack\npack --ignore-scripts\n");
+  assert.equal(readFileSync(output, "utf8"), `previous=v1.0.0\nversion=1.0.1\ndigest=${digest(join(cwd, "package.tgz"))}\n`);
+});
+
+test("plan from protected history even when main advances", async (t) => {
+  const dir = scratch(t);
+  const { git, commit } = history(dir);
   const first = commit("feat: first release");
   git("tag", "v0.1.0");
   const early = commit("feat!: replace command\n\nBREAKING CHANGE: replaced command");
@@ -200,6 +247,10 @@ test("plan from protected history even when main advances", async (t) => {
   git("tag", "v1.0.0");
   await assert.rejects(plan(dir, repo, "v1.0.0", first, "cli", "3"), /inspection/);
   const docs = commit("docs: explain setup");
+  const skipped = commit("feat: hide this change [SKIP release]");
+  const reverse = commit("fix: wait [release  skip]");
+  assert.equal(await plan(dir, repo, "v1.0.0", skipped), undefined);
+  assert.equal(await plan(dir, repo, "v1.0.0", reverse), undefined);
   for (const type of ["test", "chore", "build", "ci"]) {
     const change = commit(`${type}: maintain tests`);
     assert.equal(await plan(dir, "uinaf/slopwake", "v1.0.0", change, "cli"), undefined);
@@ -215,6 +266,13 @@ test("plan from protected history even when main advances", async (t) => {
   const patch = await next(fix);
   assert.equal(patch?.version, "1.0.1");
   assert.match(patch.notes, /correct behavior/);
+  assert.match(patch.notes, /hide this change/);
+  for (const name of ["design", "workspace-kit", "agent-plugin-stuff"]) {
+    const angular = (sha: string) => plan(dir, `uinaf/${name}`, "v1.0.0", sha);
+    assert.equal((await angular(fix))?.version, "1.0.1");
+    assert.equal((await angular(feature))?.version, "1.1.0");
+    assert.equal((await angular(breaking))?.version, "2.0.0");
+  }
   assert.equal((await next(feature))?.version, "1.1.0");
   assert.equal((await next(breaking))?.version, "2.0.0");
   assert.equal((await plan(dir, repo, "v1.0.0", breaking, "cli"))?.version, "2.0.0");
@@ -311,7 +369,8 @@ test("require nonempty CSS and an installed executable for each command", async 
   await smoke(dir, name, exports, bin);
   await assert.rejects(smoke(dir, name, undefined, {}));
   await assert.rejects(smoke(dir, name, undefined, { tool: "index.mjs" }));
-  await assert.rejects(smoke(dir, name, undefined, { tool: "../cli.mjs" }));
+  writeFileSync(join(root, "../cli.mjs"), "export {};", { mode: 0o755 });
+  await assert.rejects(smoke(dir, name, undefined, { tool: "../cli.mjs" }), /outside the package/);
   await assert.rejects(smoke(dir, name, undefined, { ...bin, missing: "other.mjs" }));
 });
 

@@ -77,7 +77,7 @@ export function verifyArchive(path: string, name: string, release: Candidate) {
     { registry: "https://registry.npmjs.org/", ...pkg.publishConfig },
     { access: "public", registry: "https://registry.npmjs.org/" },
   );
-  return pkg.exports;
+  return { exports: pkg.exports, bin: pkg.bin };
 }
 
 class Pending extends Error {}

@@ -167,8 +167,13 @@ file, the `release` environment and direct publication.
 The package builds with `prepublishOnly` or `prepack`. Export the root or
 provide CLI commands through `bin`. The install trial imports JavaScript and
 JSON, reads CSS and checks each installed command's target and syntax.
-If `main` advances before tag reservation, the newer run takes over. Once
-reserved, the tag stays bound to the original commit.
+If the last read of `main` sees a newer commit, publication waits for the next
+eligible push. GitHub reads the branch and creates the tag separately. A push
+between those calls leaves the tag on the verified commit.
+
+For design, workspace-kit and agent-plugin-stuff, use a `BREAKING CHANGE:`
+footer. Their Angular parser ignores `feat!:` alone. `[skip release]` and
+`[release skip]` exclude a commit from version selection.
 
 ```yaml
 release:
