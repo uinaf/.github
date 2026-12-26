@@ -39,8 +39,10 @@ recall-0.7.4-macos-arm64.tar.gz' node scripts/inspect-release.ts
 ```
 
 Only `complete` exits successfully. Investigate `conflict` against the expected
-commit and filenames. For `unresolved`, check the GitHub CLI error and retry
-after restoring access or availability. Neither outcome authorizes a write.
+commit and filenames. For `unverified`, inspect the GitHub CLI error. Check
+for missing attestations or a different signer, ref or commit before retrying.
+GitHub CLI also returns exit code 1 for some network failures. For `unresolved`,
+check access, timeouts and response format. No result authorizes a write.
 
 ## Scan
 

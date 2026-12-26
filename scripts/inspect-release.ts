@@ -96,16 +96,30 @@ function check(env: NodeJS.ProcessEnv, run: typeof gh, dir: string) {
   }
 }
 
-type Result = { state: "complete" } | { state: "conflict" | "unresolved"; reason: string };
+type Result = { state: "complete" } | { state: "conflict" | "unverified" | "unresolved"; reason: string };
 
 export function inspect(env: NodeJS.ProcessEnv, run = gh): Result {
   const dir = mkdtempSync(join(tmpdir(), "inspect-release-"));
+  let failure: "unverified" | "unresolved" = "unresolved";
   try {
-    check(env, run, dir);
+    check(
+      env,
+      (...args) => {
+        try {
+          return run(...args);
+        } catch (error) {
+          if (args[1] === "verify" && error instanceof Error && "status" in error && error.status === 1) {
+            failure = "unverified";
+          }
+          throw error;
+        }
+      },
+      dir,
+    );
     return { state: "complete" };
   } catch (error) {
     return {
-      state: error instanceof AssertionError ? "conflict" : "unresolved",
+      state: error instanceof AssertionError ? "conflict" : failure,
       reason: error instanceof Error ? error.message : String(error),
     };
   } finally {

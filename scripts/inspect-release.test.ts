@@ -111,7 +111,7 @@ test("rejects paths, duplicate names and flags before calling gh", () => {
   }
 });
 
-test("a failed attestation command leaves verification unresolved", () => {
+test("an attestation timeout leaves verification unresolved", () => {
   const f = fixture();
   assert.deepEqual(
     inspect(env, (...args) => {
@@ -121,3 +121,16 @@ test("a failed attestation command leaves verification unresolved", () => {
     { state: "unresolved", reason: "timeout" },
   );
 });
+
+for (const command of ["release", "attestation"]) {
+  test(`${command} verification failure requires investigation`, () => {
+    const f = fixture();
+    const result = inspect(env, (...args) => {
+      if (args[0] === command && args[1] === "verify") {
+        throw Object.assign(new Error("missing evidence"), { status: 1 });
+      }
+      return f.run(...args);
+    });
+    assert.deepEqual(result, { state: "unverified", reason: "missing evidence" });
+  });
+}
