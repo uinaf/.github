@@ -1,7 +1,7 @@
 import assert, { AssertionError } from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -133,9 +133,10 @@ export function inspect(env: NodeJS.ProcessEnv, run = gh, verified?: (plan: Retu
 }
 
 if (import.meta.main) {
-  const result = inspect(process.env, gh, process.argv.includes("--write-plan")
-    ? (plan) => writeFileSync("verified.json", JSON.stringify(plan), { flag: "wx", mode: 0o600 })
-    : undefined);
+  const output = process.env.GITHUB_OUTPUT;
+  const result = inspect(process.env, gh, (plan) => {
+    if (output) appendFileSync(output, `plan=${JSON.stringify(plan)}\n`);
+  });
   console.log(JSON.stringify(result));
   if (result.state !== "complete") process.exitCode = 1;
 }

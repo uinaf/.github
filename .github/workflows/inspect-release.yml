@@ -33,15 +33,17 @@ jobs:
         with:
           node-version: 26.15.1
           package-manager-cache: false
-      - env:
+      - id: inspect
+        env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
           CHECKSUMS: ${{ inputs.checksums }}
           ARCHIVES: ${{ inputs.archives }}
-        run: node scripts/inspect-release.ts --write-plan
+        run: node scripts/inspect-release.ts
       - name: Compare with bloodletter
         continue-on-error: true
         timeout-minutes: 2
         env:
           GH_TOKEN: ${{ github.token }}
+          VERIFIED_PLAN: ${{ steps.inspect.outputs.plan }}
         run: node scripts/bloodletter.ts

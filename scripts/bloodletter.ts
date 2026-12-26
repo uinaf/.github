@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -21,7 +21,9 @@ if (import.meta.main) {
     execFileSync(program, args, { cwd, timeout: 90_000, stdio: "inherit" });
   }
   try {
-    copyFileSync("verified.json", join(cwd, "verified.json"));
+    const plan = process.env.VERIFIED_PLAN;
+    assert(plan, "Missing verified plan");
+    writeFileSync(join(cwd, "verified.json"), plan);
     run("gh", "release", "download", `v${version}`, "-R", repo, "--pattern", archive);
     verifyArchive(readFileSync(join(cwd, archive)));
     run("gh", "release", "verify-asset", `v${version}`, archive, "-R", repo);
