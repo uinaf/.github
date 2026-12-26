@@ -4,6 +4,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { inspect } from "./inspect-release.ts";
+import { verifyArchive } from "./bloodletter.ts";
 
 const sha = "a".repeat(40);
 const env = {
@@ -67,6 +68,24 @@ test("checks every archive against the caller's workflow, ref and commit", () =>
       "--source-digest",
       sha,
     ]);
+});
+
+test("passes only fully verified bytes to the shadow inspector", () => {
+  const f = fixture();
+  const plans: unknown[] = [];
+  const record = (plan: unknown) => plans.push(plan);
+  assert.equal(inspect(env, f.run, record).state, "complete");
+  assert.deepEqual(plans, [{
+    repo: env.GITHUB_REPOSITORY, tag: env.TAG, sha,
+    assets: Object.keys(f.files).sort().map((name) => ({ name, digest: `sha256:${hash(f.files[name])}` })),
+  }]);
+  const failed = inspect(env, (...args) => {
+    if (args[0] === "attestation") throw new Error("unavailable");
+    return f.run(...args);
+  }, record);
+  assert.equal(failed.state, "unresolved");
+  assert.equal(plans.length, 1);
+  assert.throws(() => verifyArchive(Buffer.from("wrong download")), /Unexpected bloodletter archive/);
 });
 
 const conflicts: Record<string, (f: ReturnType<typeof fixture>) => void> = {
