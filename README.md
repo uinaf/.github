@@ -20,6 +20,28 @@ uses: uinaf/.github/.github/actions/scan@<sha> # vX.Y.Z
   a default that alters caller behavior ships as a major (`feat!:` or a
   `BREAKING CHANGE` footer). Majors need a human merge in each caller.
 
+## Inspect a published CLI release
+
+Call [inspect-release.yml](.github/workflows/inspect-release.yml) after publication
+from the same `main` run. Grant `contents: read` and `attestations: read`.
+Pass the stable `tag`, the SHA-256 file name as `checksums`, and the expected
+`archives` (one filename per line) from your build matrix. Keep attestation
+in the caller's `release.yml`. The check expects an immutable GitHub release
+with a lightweight tag and `sha256sum` output for every archive.
+
+To inspect a past release locally with Node 26 and an authenticated GitHub CLI:
+
+```sh
+GITHUB_REPOSITORY=uinaf/recall GITHUB_SHA=a54eba31ccb35f6d009a358e5aa279612e0f7bff \
+  TAG=v0.7.4 CHECKSUMS=SHA256SUMS ARCHIVES='recall-0.7.4-linux-arm64.tar.gz
+recall-0.7.4-linux-x64.tar.gz
+recall-0.7.4-macos-arm64.tar.gz' node scripts/inspect-release.ts
+```
+
+Only `complete` exits successfully. Investigate `conflict` against the expected
+commit and filenames. For `unresolved`, check the GitHub CLI error and retry
+after restoring access or availability. Neither outcome authorizes a write.
+
 ## Scan
 
 Add [`actions/scan`](.github/actions/scan/action.yml) as the last step of the
