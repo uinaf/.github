@@ -29,6 +29,10 @@ Pass the stable `tag`, the SHA-256 file name as `checksums`, and the expected
 in the caller's `release.yml`. The check expects an immutable GitHub release
 with a lightweight tag and `sha256sum` output for every archive.
 
+After verification, [bloodletter](https://github.com/uinaf/bloodletter) checks the
+same release against the verified digests. The comparison is advisory. The workflow
+checks the [pinned archive](scripts/bloodletter.ts) and its provenance before use.
+
 To inspect a past release locally with Node 26 and an authenticated GitHub CLI:
 
 ```sh

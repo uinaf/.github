@@ -1,7 +1,7 @@
 import assert, { AssertionError } from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -94,15 +94,19 @@ function check(env: NodeJS.ProcessEnv, run: typeof gh, dir: string) {
       sha,
     );
   }
+  return {
+    repo, sha, tag,
+    assets: assets.map(({ name, digest }) => ({ name, digest: `sha256:${digest.sha256}` })),
+  };
 }
 
 type Result = { state: "complete" } | { state: "conflict" | "unverified" | "unresolved"; reason: string };
 
-export function inspect(env: NodeJS.ProcessEnv, run = gh): Result {
+export function inspect(env: NodeJS.ProcessEnv, run = gh, verified?: (plan: ReturnType<typeof check>) => void): Result {
   const dir = mkdtempSync(join(tmpdir(), "inspect-release-"));
   let failure: "unverified" | "unresolved" = "unresolved";
   try {
-    check(
+    const plan = check(
       env,
       (...args) => {
         try {
@@ -116,6 +120,7 @@ export function inspect(env: NodeJS.ProcessEnv, run = gh): Result {
       },
       dir,
     );
+    verified?.(plan);
     return { state: "complete" };
   } catch (error) {
     return {
@@ -128,7 +133,9 @@ export function inspect(env: NodeJS.ProcessEnv, run = gh): Result {
 }
 
 if (import.meta.main) {
-  const result = inspect(process.env);
+  const result = inspect(process.env, gh, process.argv.includes("--write-plan")
+    ? (plan) => writeFileSync("verified.json", JSON.stringify(plan), { flag: "wx", mode: 0o600 })
+    : undefined);
   console.log(JSON.stringify(result));
   if (result.state !== "complete") process.exitCode = 1;
 }

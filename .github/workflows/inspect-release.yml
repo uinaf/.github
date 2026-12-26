@@ -38,4 +38,10 @@ jobs:
           TAG: ${{ inputs.tag }}
           CHECKSUMS: ${{ inputs.checksums }}
           ARCHIVES: ${{ inputs.archives }}
-        run: node scripts/inspect-release.ts
+        run: node scripts/inspect-release.ts --write-plan
+      - name: Compare with bloodletter
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/bloodletter.ts
