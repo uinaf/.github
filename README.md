@@ -157,10 +157,13 @@ Oxlint keep the base preset.
 
 ## Release an npm package
 
-For a public Vite+ package named `@owner/repo` with an existing immutable
-stable release, use [publish-npm](.github/workflows/publish-npm.yml).
-Keep the caller in `.github/workflows/release.yml` on `main`. Configure npm
-trusted publishing for that file, the `release` environment and direct publication.
+For a public Vite+ package with an existing immutable stable release, use
+[publish-npm](.github/workflows/publish-npm.yml). It expects `@owner/repo`
+at the repository root and `.github/workflows/release.yml` on `main`.
+Only [uinaf/react-json-logic](https://github.com/uinaf/react-json-logic)
+publishes `react-json-logic` from `packages/react-json-logic` through
+`.github/workflows/ci.yml`. Configure npm trusted publishing for the caller
+file, the `release` environment and direct publication.
 The package builds with `prepublishOnly` or `prepack`. Export the root or
 provide CLI commands through `bin`. The install trial imports JavaScript and
 JSON, reads CSS and checks each installed command's target and syntax.

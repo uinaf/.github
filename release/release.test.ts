@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { plan } from "./plan.ts";
-import { checkStatement, digest, publication, target, verifyArchive } from "./publish.ts";
+import { checkStatement, digest, packageTarget, publication, target, verifyArchive } from "./publish.ts";
 
 test("only the workflow planner accepts uinaf/.github", (t) => {
   const env = process.env;
@@ -28,13 +28,13 @@ const repo = "example/library";
 const name = "@example/library";
 const candidate = { PREVIOUS: "v1.0.0", VERSION: "1.0.1", DIGEST: "ab".repeat(64) };
 
-function finalize(t: TestContext, scenario: string) {
+function finalize(t: TestContext, scenario: string, repository = repo, packageName = name) {
   const cwd = scratch(t);
   mkdirSync(join(cwd, "payload"));
   mkdirSync(join(cwd, "package"));
   writeFileSync(
     join(cwd, "package/package.json"),
-    JSON.stringify({ name, version: "2.0.0", publishConfig: { access: "public" } }),
+    JSON.stringify({ name: packageName, version: "2.0.0", publishConfig: { access: "public" } }),
   );
   execFileSync("tar", ["-czf", "payload/package.tgz", "package"], { cwd });
   writeFileSync(join(cwd, "events"), "");
@@ -54,7 +54,7 @@ function finalize(t: TestContext, scenario: string) {
         PATH: process.env.PATH,
         HOME: cwd,
         SCENARIO: scenario,
-        GITHUB_REPOSITORY: repo,
+        GITHUB_REPOSITORY: repository,
         GITHUB_SHA: "a".repeat(40),
         SIGNER_SHA: "b".repeat(40),
         GITHUB_REF: "refs/heads/main",
@@ -67,6 +67,34 @@ function finalize(t: TestContext, scenario: string) {
   const events = readFileSync(join(cwd, "events"), "utf8").split("\n").filter(Boolean);
   return { ...result, events };
 }
+
+test("only uinaf/react-json-logic publishes the unscoped workspace package through CI", (t) => {
+  const repository = "uinaf/react-json-logic";
+  assert.deepEqual(packageTarget(repository), {
+    name: "react-json-logic",
+    directory: "packages/react-json-logic",
+    workflow: ".github/workflows/ci.yml",
+  });
+  for (const other of ["fork/react-json-logic", "uinaf/react-json-logic-next", "uinaf/React-Json-Logic"]) {
+    assert.deepEqual(packageTarget(other), {
+      name: `@${other.toLowerCase()}`,
+      directory: ".",
+      workflow: ".github/workflows/release.yml",
+    });
+  }
+  const result = finalize(t, "workspace", repository, "react-json-logic");
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(result.events, ["create", "verify"]);
+  for (const [source, pkg] of [
+    [repository, `@${repository}`],
+    ["fork/react-json-logic", "react-json-logic"],
+  ]) {
+    const mismatch = finalize(t, "workspace", source, pkg);
+    assert.equal(mismatch.status, 1);
+    assert.match(mismatch.stderr, /Unexpected archive package name/);
+    assert.deepEqual(mismatch.events, []);
+  }
+});
 
 test("npm takes 76 seconds to expose the version", (t) => {
   const result = finalize(t, "npm");
@@ -284,4 +312,9 @@ test("bind npm provenance to the caller workflow, commit and archive", () => {
   assert.throws(() => checkStatement(data, repo, "different", candidate.DIGEST));
   assert.throws(() => checkStatement(data, "example/other", "source", candidate.DIGEST));
   assert.throws(() => checkStatement(data, repo, "source", "other"));
+  workflow.path = ".github/workflows/ci.yml";
+  assert.throws(() => checkStatement(data, repo, "source", candidate.DIGEST));
+  workflow.path = ".github/workflows/release.yml";
+  workflow.repository = "https://github.com/uinaf/react-json-logic";
+  assert.throws(() => checkStatement(data, "uinaf/react-json-logic", "source", candidate.DIGEST));
 });

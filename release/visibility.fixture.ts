@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import childProcess from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
@@ -5,6 +6,7 @@ import { mock } from "node:test";
 import timers from "node:timers/promises";
 
 const { GITHUB_SHA: sha, DIGEST: hash, SCENARIO: scenario } = process.env;
+const repository = process.env.GITHUB_REPOSITORY;
 let elapsed = 0;
 let created = scenario === "complete";
 let verified = false;
@@ -17,6 +19,12 @@ mock.method(timers, "setTimeout", async (ms: number) => {
 });
 
 globalThis.fetch = async (url) => {
+  if (scenario === "workspace") {
+    const path = String(url).includes("/attestations/")
+      ? "-/npm/v1/attestations/react-json-logic@2.0.0"
+      : "react-json-logic";
+    assert.equal(url, `https://registry.npmjs.org/${path}`);
+  }
   if (String(url).includes("/attestations/")) {
     return Response.json({ attestations: [{ predicateType: "https://slsa.dev/provenance/v1", bundle: {} }] });
   }
@@ -36,17 +44,17 @@ mock.method(childProcess, "execFileSync", (program: string, args: string[]) => {
   if (program !== "gh") throw new Error(`Unexpected program ${program}`);
   const command = args.slice(0, 2).join(" ");
   switch (command) {
-    case "api repos/example/library/commits/tags/v2.0.0":
+    case `api repos/${repository}/commits/tags/v2.0.0`:
       return sha;
-    case "api repos/example/library/releases/latest":
+    case `api repos/${repository}/releases/latest`:
       if (created && scenario === "latest" && elapsed === 0) return "v1.0.7";
       return created ? "v2.0.0" : "v1.0.7";
     case "attestation verify": {
       if (scenario === "signer") throw new Error("Wrong signer");
       const workflow = {
-        repository: "https://github.com/example/library",
+        repository: `https://github.com/${repository}`,
         ref: "refs/heads/main",
-        path: ".github/workflows/release.yml",
+        path: scenario === "workspace" ? ".github/workflows/ci.yml" : ".github/workflows/release.yml",
       };
       const buildDefinition = {
         externalParameters: { workflow },

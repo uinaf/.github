@@ -11,13 +11,24 @@ function record(value: unknown): asserts value is Record<string, unknown> {
   assert(value && typeof value === "object" && !Array.isArray(value), "Expected an object");
 }
 
+export function packageTarget(repository: string) {
+  if (repository === "uinaf/react-json-logic") {
+    return {
+      name: "react-json-logic",
+      directory: "packages/react-json-logic",
+      workflow: ".github/workflows/ci.yml",
+    };
+  }
+  return { name: `@${repository.toLowerCase()}`, directory: ".", workflow: ".github/workflows/release.yml" };
+}
+
 export function target(policy: "npm" | "cli" = "npm") {
   const { GITHUB_REPOSITORY: repository, GITHUB_SHA: sha } = process.env;
   assert.equal(process.env.GITHUB_REF, "refs/heads/main");
   assert(repository && (/^[\w-]+\/[\w-][\w.-]*$/.test(repository) ||
     (policy === "cli" && repository === "uinaf/.github")));
   assert(sha && commit.test(sha));
-  return { repository, sha, name: `@${repository.toLowerCase()}` };
+  return { repository, sha, ...packageTarget(repository) };
 }
 
 function stable(version: string) {
@@ -60,7 +71,7 @@ export function verifyArchive(path: string, name: string, release: Candidate) {
   assert.equal(digest(path), release.DIGEST, "Artifact changed");
   const manifest = execFileSync("tar", ["-xOzf", path, "package/package.json"], { encoding: "utf8" });
   const pkg = JSON.parse(manifest);
-  assert.equal(pkg.name, name);
+  assert.equal(pkg.name, name, "Unexpected archive package name");
   assert.equal(pkg.version, release.VERSION);
   assert.deepEqual(
     { registry: "https://registry.npmjs.org/", ...pkg.publishConfig },
@@ -159,7 +170,7 @@ export function checkStatement(statement: unknown, repository: string, sha: stri
   assert.deepEqual(build.externalParameters.workflow, {
     repository: `https://github.com/${repository}`,
     ref: "refs/heads/main",
-    path: ".github/workflows/release.yml",
+    path: packageTarget(repository).workflow,
   });
 }
 

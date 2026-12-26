@@ -35,26 +35,25 @@ export async function smoke(consumer: string, name: string, exports: unknown, bi
 }
 
 if (import.meta.main) {
-  const { repository, sha, name } = target();
+  const { repository, sha, name, directory } = target();
   const previous = latest(repository);
   const result = await plan("project", repository, previous, sha);
   if (result) {
     execFileSync("gh", ["release", "verify", previous, "-R", repository], { stdio: "inherit" });
-    const manifest = JSON.parse(readFileSync("project/package.json", "utf8"));
+    const cwd = join("project", directory);
+    const path = join(cwd, "package.json");
+    const manifest = JSON.parse(readFileSync(path, "utf8"));
     assert.equal(manifest.name, name);
     const hooks = ["prepublishOnly", "prepack"].filter((hook) => typeof manifest.scripts?.[hook] === "string");
     assert(hooks.length > 0, "Missing package build script");
     assert(process.env.GITHUB_OUTPUT);
-    writeFileSync(
-      "project/package.json",
-      JSON.stringify({ ...manifest, version: result.version }, null, 2) + "\n",
-    );
+    writeFileSync(path, JSON.stringify({ ...manifest, version: result.version }, null, 2) + "\n");
     const output = process.cwd();
-    const pnpm = (...args: string[]) => execFileSync("pnpm", args, { cwd: "project", stdio: "inherit" });
+    const pnpm = (...args: string[]) => execFileSync("pnpm", args, { cwd, stdio: "inherit" });
     for (const hook of hooks) pnpm("run", hook);
     pnpm("pack", "--ignore-scripts", "--pack-destination", output);
     const archive = join(output, "package.tgz");
-    renameSync(`${name.slice(1).replace("/", "-")}-${result.version}.tgz`, archive);
+    renameSync(`${name.replace(/^@/, "").replace("/", "-")}-${result.version}.tgz`, archive);
     const hash = digest(archive);
     const packedExports = verifyArchive(archive, name, {
       PREVIOUS: previous,
