@@ -34,4 +34,8 @@ jobs:
       - name: Validate and resolve the shared Renovate preset
         if: ${{ github.event_name == 'pull_request' }}
         run: npm ci && npm run verify
+      - if: github.event_name == 'pull_request'
+        run: npm ci --prefix release --ignore-scripts
+      - if: github.event_name == 'pull_request'
+        run: npm test --prefix release
       - uses: ./.github/actions/scan # zizmor: ignore[self-repository]

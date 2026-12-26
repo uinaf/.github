@@ -1,0 +1,212 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
+
+const commit = /^[a-f0-9]{40}$/;
+type Candidate = { PREVIOUS: string; VERSION: string; DIGEST: string };
+
+function record(value: unknown): asserts value is Record<string, unknown> {
+  assert(value && typeof value === "object" && !Array.isArray(value), "Expected an object");
+}
+
+export function target() {
+  const { GITHUB_REPOSITORY: repository, GITHUB_SHA: sha } = process.env;
+  assert.equal(process.env.GITHUB_REF, "refs/heads/main");
+  assert(repository && /^[\w-]+\/[\w-][\w.-]*$/.test(repository));
+  assert(sha && commit.test(sha));
+  return { repository, sha, name: `@${repository.toLowerCase()}` };
+}
+
+function stable(version: string) {
+  assert.match(version, /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/);
+  const parts = version.split(".").map(Number);
+  assert(parts.every(Number.isSafeInteger), "Unsafe version component");
+  return parts;
+}
+
+export function digest(path: string) {
+  return createHash("sha512").update(readFileSync(path)).digest("hex");
+}
+
+export function publication(state: unknown, release: Candidate) {
+  const { PREVIOUS, VERSION, DIGEST } = release;
+  assert(PREVIOUS.startsWith("v"));
+  const base = stable(PREVIOUS.slice(1));
+  const next = stable(VERSION);
+  const index = next.findIndex((part, i) => part !== base[i]);
+  assert(index >= 0 && next[index] > base[index], "Release must advance the version");
+  record(state);
+  const { "dist-tags": tags, versions } = state;
+  record(tags);
+  record(versions);
+  const { latest } = tags;
+  if (!Object.hasOwn(versions, VERSION)) {
+    assert.equal(latest, PREVIOUS.slice(1), "Registry baseline changed");
+    return "publish";
+  }
+  const published = versions[VERSION];
+  record(published);
+  const { dist } = published;
+  record(dist);
+  assert.equal(dist.integrity, `sha512-${Buffer.from(DIGEST, "hex").toString("base64")}`, "Archive mismatch");
+  assert.equal(latest, VERSION, "Unexpected latest tag");
+  return "complete";
+}
+
+export function verifyArchive(path: string, name: string, release: Candidate) {
+  assert.equal(digest(path), release.DIGEST, "Artifact changed");
+  const manifest = execFileSync("tar", ["-xOzf", path, "package/package.json"], { encoding: "utf8" });
+  const pkg = JSON.parse(manifest);
+  assert.equal(pkg.name, name);
+  assert.equal(pkg.version, release.VERSION);
+  assert.deepEqual(
+    { registry: "https://registry.npmjs.org/", ...pkg.publishConfig },
+    { access: "public", registry: "https://registry.npmjs.org/" },
+  );
+  return pkg.exports;
+}
+
+class Pending extends Error {}
+
+async function read(url: string): Promise<unknown> {
+  const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
+  if (response.status === 404 || response.status === 429 || response.status >= 500)
+    throw new Pending(`${url}: ${response.status}`);
+  assert(response.ok, `${url}: ${response.status}`);
+  return response.json();
+}
+
+export function verifySource(data: unknown, repository: string, sha: string, hash: string, signer: string) {
+  assert.match(signer, commit);
+  record(data);
+  assert(Array.isArray(data.attestations));
+  const provenance = data.attestations.find((a) => a?.predicateType === "https://slsa.dev/provenance/v1");
+  if (!provenance) throw new Pending("Missing npm provenance");
+  record(provenance.bundle);
+  writeFileSync("provenance.json", JSON.stringify(provenance.bundle));
+  const verified = execFileSync(
+    "gh",
+    [
+      "attestation",
+      "verify",
+      "payload/package.tgz",
+      "--repo",
+      repository,
+      "--bundle",
+      "provenance.json",
+      "--digest-alg",
+      "sha512",
+      "--source-ref",
+      "refs/heads/main",
+      "--source-digest",
+      sha,
+      "--signer-workflow",
+      "uinaf/.github/.github/workflows/publish-npm.yml",
+      "--signer-digest",
+      signer,
+      "--format",
+      "json",
+    ],
+    { encoding: "utf8", timeout: 60000 },
+  );
+  const statement = JSON.parse(verified)[0].verificationResult.statement;
+  checkStatement(statement, repository, sha, hash);
+}
+
+export function checkStatement(statement: unknown, repository: string, sha: string, hash: string) {
+  record(statement);
+  assert(Array.isArray(statement.subject) && statement.subject.length === 1);
+  assert.equal(statement.subject[0].digest.sha512, hash);
+  record(statement.predicate);
+  const build = statement.predicate.buildDefinition;
+  record(build);
+  assert(Array.isArray(build.resolvedDependencies));
+  record(build.externalParameters);
+  assert.equal(build.resolvedDependencies[0].digest.gitCommit, sha);
+  assert.deepEqual(build.externalParameters.workflow, {
+    repository: `https://github.com/${repository}`,
+    ref: "refs/heads/main",
+    path: ".github/workflows/release.yml",
+  });
+}
+
+async function run(operation: string) {
+  const { repository, sha, name } = target();
+  const { PREVIOUS, VERSION, DIGEST } = process.env;
+  assert(PREVIOUS && VERSION && DIGEST && /^[a-f0-9]{128}$/.test(DIGEST));
+  stable(VERSION);
+  const release = { PREVIOUS, VERSION, DIGEST };
+  const tag = `v${VERSION}`;
+  const gh = (...args: string[]) => execFileSync("gh", args, { encoding: "utf8", timeout: 60000 }).trim();
+  const api = (path: string, query: string) => gh("api", `repos/${repository}/${path}`, "--jq", query);
+  const latest = () => api("releases/latest", "select(.immutable).tag_name");
+  const checkTag = () => assert.equal(api(`commits/tags/${tag}`, ".sha"), sha, "Unexpected tag target");
+  const path = name.replace("/", "%2f");
+  const status = async () => publication(await read(`https://registry.npmjs.org/${path}`), release);
+
+  switch (operation) {
+    case "tag": {
+      assert.equal(latest(), PREVIOUS);
+      assert.equal(api(`commits/${sha}`, ".commit.verification.verified"), "true");
+      assert.equal(await status(), "publish");
+      const ref = `refs/tags/${tag}`;
+      if (!api(`git/matching-refs/tags/${tag}`, ".[].ref").split("\n").includes(ref)) {
+        gh("api", `repos/${repository}/git/refs`, "-f", `ref=${ref}`, "-f", `sha=${sha}`);
+      }
+      checkTag();
+      return;
+    }
+    case "npm": {
+      checkTag();
+      verifyArchive("payload/package.tgz", name, release);
+      if ((await status()) === "publish") {
+        const { GH_TOKEN, ...env } = process.env;
+        execFileSync(
+          "npm",
+          ["publish", "./payload/package.tgz", "--ignore-scripts", "--access", "public", "--provenance"],
+          { stdio: "inherit", env },
+        );
+      }
+      return;
+    }
+    case "github": {
+      checkTag();
+      verifyArchive("payload/package.tgz", name, release);
+      assert(process.env.SIGNER_SHA);
+      for (let attempt = 0; ; attempt++) {
+        try {
+          if ((await status()) !== "complete") throw new Pending("Waiting for npm publication");
+          const proof = await read(`https://registry.npmjs.org/-/npm/v1/attestations/${path}@${VERSION}`);
+          verifySource(proof, repository, sha, DIGEST, process.env.SIGNER_SHA);
+          break;
+        } catch (error) {
+          if (!(error instanceof Pending) || attempt >= 4) throw error;
+          await delay(2000 * 2 ** attempt);
+        }
+      }
+      if (latest() === PREVIOUS) {
+        gh(
+          "release",
+          "create",
+          tag,
+          "-R",
+          repository,
+          "--verify-tag",
+          "--title",
+          tag,
+          "--notes-file",
+          "payload/notes.md",
+        );
+      }
+      assert.equal(latest(), tag);
+      gh("release", "verify", tag, "-R", repository);
+      return;
+    }
+    default:
+      throw new Error(`Unknown operation ${operation}`);
+  }
+}
+
+if (import.meta.main) await run(process.argv[2]);
