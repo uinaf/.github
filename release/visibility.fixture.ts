@@ -28,7 +28,7 @@ globalThis.fetch = async (url) => {
   if (String(url).includes("/attestations/")) {
     return Response.json({ attestations: [{ predicateType: "https://slsa.dev/provenance/v1", bundle: {} }] });
   }
-  if (scenario === "expired" || (scenario === "npm" && elapsed < 76_000)) {
+  if (scenario?.startsWith("tag-") || scenario === "expired" || (scenario === "npm" && elapsed < 76_000)) {
     return Response.json({ "dist-tags": { latest: "1.0.7" }, versions: {} });
   }
   const integrity = "sha512-" + Buffer.from(hash ?? "", "hex").toString("base64");
@@ -44,6 +44,15 @@ mock.method(childProcess, "execFileSync", (program: string, args: string[]) => {
   if (program !== "gh") throw new Error(`Unexpected program ${program}`);
   const command = args.slice(0, 2).join(" ");
   switch (command) {
+    case `api repos/${repository}/commits/${sha}`:
+      return "true";
+    case `api repos/${repository}/git/matching-refs/tags/v2.0.0`:
+      return scenario === "tag-existing" ? "refs/tags/v2.0.0" : "";
+    case `api repos/${repository}/git/ref/heads/main`:
+      return scenario === "tag-new" ? sha : "c".repeat(40);
+    case `api repos/${repository}/git/refs`:
+      log("reserve");
+      return "";
     case `api repos/${repository}/commits/tags/v2.0.0`:
       return sha;
     case `api repos/${repository}/releases/latest`:

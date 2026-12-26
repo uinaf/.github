@@ -28,7 +28,7 @@ const repo = "example/library";
 const name = "@example/library";
 const candidate = { PREVIOUS: "v1.0.0", VERSION: "1.0.1", DIGEST: "ab".repeat(64) };
 
-function finalize(t: TestContext, scenario: string, repository = repo, packageName = name) {
+function finalize(t: TestContext, scenario: string, repository = repo, packageName = name, operation = "github") {
   const cwd = scratch(t);
   mkdirSync(join(cwd, "payload"));
   mkdirSync(join(cwd, "package"));
@@ -44,7 +44,7 @@ function finalize(t: TestContext, scenario: string, repository = repo, packageNa
       "--import",
       new URL("./visibility.fixture.ts", import.meta.url).href,
       join(import.meta.dirname, "publish.ts"),
-      "github",
+      operation,
     ],
     {
       cwd,
@@ -58,6 +58,7 @@ function finalize(t: TestContext, scenario: string, repository = repo, packageNa
         GITHUB_SHA: "a".repeat(40),
         SIGNER_SHA: "b".repeat(40),
         GITHUB_REF: "refs/heads/main",
+        GITHUB_OUTPUT: join(cwd, "events"),
         PREVIOUS: "v1.0.7",
         VERSION: "2.0.0",
         DIGEST: digest(join(cwd, "payload/package.tgz")),
@@ -67,6 +68,18 @@ function finalize(t: TestContext, scenario: string, repository = repo, packageNa
   const events = readFileSync(join(cwd, "events"), "utf8").split("\n").filter(Boolean);
   return { ...result, events };
 }
+
+test("stop before reserving a superseded version but keep a previously reserved tag", (t) => {
+  for (const [scenario, expected] of [
+    ["tag-new", ["reserve", "state=reserved"]],
+    ["tag-moved", ["state=superseded"]],
+    ["tag-existing", ["state=reserved"]],
+  ] as const) {
+    const result = finalize(t, scenario, repo, name, "tag");
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(result.events, expected);
+  }
+});
 
 test("only uinaf/react-json-logic publishes the unscoped workspace package through CI", (t) => {
   const repository = "uinaf/react-json-logic";
@@ -207,10 +220,16 @@ test("plan from protected history even when main advances", async (t) => {
   assert.equal((await plan(dir, repo, "v1.0.0", breaking, "cli"))?.version, "2.0.0");
   assert.equal((await plan(dir, "uinaf/slopwake", "v1.0.0", breaking, "cli"))?.version, "2.0.0");
   git("tag", "v2.0.0");
-  const incompatible = commit("refactor!: replace wake policy\n\nBREAKING CHANGE: new wake policy");
-  assert.equal((await plan(dir, "uinaf/slopwake", "v2.0.0", incompatible, "cli"))?.version, "3.0.0");
+  const bang = commit("feat!: change the command");
+  for (const name of ["design", "workspace-kit", "agent-plugin-stuff"]) {
+    assert.equal(await plan(dir, `uinaf/${name}`, "v2.0.0", bang), undefined);
+  }
+  assert.equal((await plan(dir, "uinaf/react-json-logic", "v2.0.0", bang))?.version, "3.0.0");
   await assert.rejects(next(fix), /Reconcile/);
   assert.equal(await plan(dir, repo, "v2.0.0", fix), undefined);
+  git("tag", "v3.0.0");
+  const incompatible = commit("refactor!: replace wake policy\n\nBREAKING CHANGE: new wake policy");
+  assert.equal((await plan(dir, "uinaf/slopwake", "v3.0.0", incompatible, "cli"))?.version, "4.0.0");
   await assert.rejects(plan(dir, repo, "main", fix), /stable tag/);
 });
 

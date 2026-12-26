@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 
 const commit = /^[a-f0-9]{40}$/;
@@ -190,14 +190,23 @@ async function run(operation: string) {
 
   switch (operation) {
     case "tag": {
+      const output = process.env.GITHUB_OUTPUT;
+      assert(output);
       assert.equal(latest(), PREVIOUS);
       assert.equal(api(`commits/${sha}`, ".commit.verification.verified"), "true");
       assert.equal(await status(), "publish");
       const ref = `refs/tags/${tag}`;
       if (!api(`git/matching-refs/tags/${tag}`, ".[].ref").split("\n").includes(ref)) {
+        const head = api("git/ref/heads/main", ".object.sha");
+        assert.match(head, commit);
+        if (head !== sha) {
+          appendFileSync(output, "state=superseded\n");
+          return;
+        }
         gh("api", `repos/${repository}/git/refs`, "-f", `ref=${ref}`, "-f", `sha=${sha}`);
       }
       checkTag();
+      appendFileSync(output, "state=reserved\n");
       return;
     }
     case "npm": {

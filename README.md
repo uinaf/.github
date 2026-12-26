@@ -167,6 +167,8 @@ file, the `release` environment and direct publication.
 The package builds with `prepublishOnly` or `prepack`. Export the root or
 provide CLI commands through `bin`. The install trial imports JavaScript and
 JSON, reads CSS and checks each installed command's target and syntax.
+If `main` advances before tag reservation, the newer run takes over. Once
+reserved, the tag stays bound to the original commit.
 
 ```yaml
 release:

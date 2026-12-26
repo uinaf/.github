@@ -64,6 +64,8 @@ jobs:
 
   tag:
     needs: package
+    outputs:
+      state: ${{ steps.reserve.outputs.state }}
     if: needs.package.outputs.version != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -72,7 +74,8 @@ jobs:
     steps:
       - *node
       - *tools
-      - run: node tools/release/publish.ts tag
+      - id: reserve
+        run: node tools/release/publish.ts tag
         env: &candidate
           GH_TOKEN: ${{ github.token }}
           SIGNER_SHA: ${{ job.workflow_sha }}
@@ -82,6 +85,7 @@ jobs:
 
   npm:
     needs: [package, tag]
+    if: needs.tag.outputs.state == 'reserved'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment:

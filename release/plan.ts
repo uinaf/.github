@@ -3,7 +3,7 @@ import { analyzeCommits } from "@semantic-release/commit-analyzer";
 import { generateNotes } from "@semantic-release/release-notes-generator";
 import semver from "semver";
 
-const preset = { preset: "conventionalcommits" };
+const angular = new Set(["uinaf/design", "uinaf/workspace-kit", "uinaf/agent-plugin-stuff"]);
 const stable = /^v\d+\.\d+\.\d+$/;
 
 export function latest(repository: string) {
@@ -55,6 +55,7 @@ export async function plan(
     lastRelease: { gitTag, version },
     options: { repositoryUrl: `https://github.com/${repository}` },
   };
+  const preset = { preset: policy === "semver" && angular.has(repository) ? "angular" : "conventionalcommits" };
   const app = policy === "cli" && repository === "uinaf/slopwake";
   const rules = app
     ? { ...preset, releaseRules: [{ breaking: true, release: "major" }, { type: "refactor", release: "patch" }] }
