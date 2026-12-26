@@ -214,12 +214,12 @@ test("build the unscoped workspace and install its versioned archive offline", (
   git("tag", "v1.0.0");
   const sha = commit("fix: package the workspace");
   writeFileSync(join(root, "package.json"), JSON.stringify({
-    name: "react-json-logic", version: "1.0.0", exports: "./entry.mjs",
+    name: "react-json-logic", version: "1.0.0", exports: "./entry.mjs", bin: "./entry.mjs",
     publishConfig: { access: "public" },
     scripts: { prepublishOnly: "node build.mjs", prepack: "node check.mjs" },
   }));
   writeFileSync(join(root, "build.mjs"), `import {writeFileSync} from "node:fs";
-    writeFileSync("entry.mjs", "export default true;");`);
+    writeFileSync("entry.mjs", "#!/usr/bin/env node\\nexport default true;", {mode: 0o755});`);
   writeFileSync(join(root, "check.mjs"), `import "./entry.mjs";`);
   const output = join(cwd, "result");
   execFileSync(process.execPath, [
@@ -365,6 +365,8 @@ test("require nonempty CSS and an installed executable for each command", async 
   await assert.rejects(smoke(dir, name, undefined, bin), /ENOENT/);
   writeFileSync(join(root, "cli.mjs"), "#!/usr/bin/env node\nexport {};", { mode: 0o755 });
   symlinkSync(join(root, "cli.mjs"), join(commands, "tool"));
+  symlinkSync(join(root, "cli.mjs"), join(commands, "library"));
+  await smoke(dir, name, undefined, "./cli.mjs");
   await smoke(dir, name, undefined, bin);
   await smoke(dir, name, exports, bin);
   await assert.rejects(smoke(dir, name, undefined, {}));

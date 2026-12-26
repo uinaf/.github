@@ -7,12 +7,21 @@ import assert from "node:assert/strict";
 import { latest, plan } from "./plan.ts";
 import { digest, target, verifyArchive } from "./publish.ts";
 
+function commands(name: string, bin: unknown) {
+  if (bin === undefined) return;
+  const entries = typeof bin === "string" ? { [name.slice(name.lastIndexOf("/") + 1)]: bin } : bin;
+  assert(entries && typeof entries === "object" && !Array.isArray(entries) && Object.keys(entries).length > 0);
+  return Object.fromEntries(Object.entries(entries).map(([command, path]) => {
+    assert(/^[\w-]+$/.test(command) && typeof path === "string" && path.length > 0);
+    return [command, path.replace(/^\.\//, "")];
+  }));
+}
+
 export async function smoke(consumer: string, name: string, exports: unknown, bin?: unknown) {
-  if (bin !== undefined) {
-    assert(bin && typeof bin === "object" && !Array.isArray(bin) && Object.keys(bin).length > 0);
+  const targets = commands(name, bin);
+  if (targets) {
     const root = realpathSync(join(consumer, "node_modules", name));
-    for (const [command, path] of Object.entries(bin)) {
-      assert(/^[\w-]+$/.test(command) && typeof path === "string");
+    for (const [command, path] of Object.entries(targets)) {
       const target = realpathSync(join(root, path));
       assert(target.startsWith(`${root}/`), "Command points outside the package");
       const installed = join(consumer, "node_modules/.bin", command);
@@ -62,7 +71,8 @@ if (import.meta.main) {
       VERSION: result.version,
       DIGEST: hash,
     });
-    assert.deepEqual(packed, { exports: manifest.exports, bin: manifest.bin }, "Packed entry points changed");
+    assert.deepEqual(packed.exports, manifest.exports, "Packed exports changed");
+    assert.deepEqual(commands(name, packed.bin), commands(name, manifest.bin), "Packed commands changed");
     const consumer = mkdtempSync(join(tmpdir(), "consumer-"));
     writeFileSync(join(consumer, "package.json"), '{"private":true}');
     const peers = [];

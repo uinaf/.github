@@ -52,7 +52,7 @@ mock.method(childProcess, "execFileSync", (program: string, args: string[], opti
       assert.deepEqual(args, ["install", "--ignore-scripts", "--no-fund", "--no-audit", `${process.cwd()}/package.tgz`]);
       return exec("npm", ["--offline", ...args], options);
     }
-    assert(program === "git" || program === "tar");
+    assert(program === "git" || program === "tar" || (program === process.execPath && args[0] === "--check"));
     return exec(program, args, options);
   }
   if (program === "npm") {
