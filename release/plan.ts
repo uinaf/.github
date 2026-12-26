@@ -1,11 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { analyzeCommits } from "@semantic-release/commit-analyzer";
 import { generateNotes } from "@semantic-release/release-notes-generator";
-import { Schema } from "effect";
 import semver from "semver";
 
 const preset = { preset: "conventionalcommits" };
-const bump = Schema.decodeUnknownSync(Schema.NullOr(Schema.Literals(["major", "minor", "patch"])));
 const stable = /^v\d+\.\d+\.\d+$/;
 
 export async function plan(directory: string, repository: string, gitTag: string, gitHead: string) {
@@ -37,8 +35,9 @@ export async function plan(directory: string, repository: string, gitTag: string
     lastRelease: { gitTag, version },
     options: { repositoryUrl: `https://github.com/${repository}` },
   };
-  const type = bump(await analyzeCommits(preset, context));
-  if (!type) return;
+  const type = await analyzeCommits(preset, context);
+  if (type === null) return;
+  if (type !== "patch" && type !== "minor" && type !== "major") throw new Error("Invalid release type");
   const next = semver.inc(version, type);
   if (!next) throw new Error(`Cannot increment ${version}`);
   const nextRelease = { gitTag: `v${next}`, gitHead, version: next };

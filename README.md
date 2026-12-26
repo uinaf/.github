@@ -113,7 +113,11 @@ release:
 
 Queue main pushes without cancellation. If publication stops after tagging,
 rerun failed jobs in the original run. An unfinished tag blocks later releases.
-Inspect any mismatch or expired artifact before proceeding.
+The GitHub job verifies npm's signed provenance against the tested archive,
+caller commit and pinned workflow revision. If the original run can no longer
+be retried, stop and compare the tag target, npm integrity and provenance.
+Keep the tag in place. Never rebuild under a reserved version or advance
+past a mismatch without manual reconciliation.
 
 ### Existing callers with a GitHub App
 

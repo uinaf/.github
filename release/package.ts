@@ -3,17 +3,13 @@ import { appendFileSync, mkdtempSync, readFileSync, renameSync, writeFileSync } 
 import { pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Schema } from "effect";
+import assert from "node:assert/strict";
 import { plan } from "./plan.ts";
 import { digest, target, verifyArchive } from "./publish.ts";
 
 export async function smoke(consumer: string, name: string, exports: unknown) {
-  const keys =
-    typeof exports === "string"
-      ? []
-      : Object.keys(Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Unknown))(exports)).filter(
-          (key) => key.startsWith("."),
-        );
+  assert(typeof exports === "string" || (exports && typeof exports === "object" && !Array.isArray(exports)));
+  const keys = Object.keys(exports).filter((key) => key.startsWith("."));
   const parent = pathToFileURL(join(consumer, "index.mjs"));
   for (const entry of new Set([".", ...keys])) {
     if (entry.includes("*")) continue;
@@ -34,12 +30,9 @@ if (import.meta.main) {
   if (result) {
     execFileSync("gh", ["release", "verify", previous, "-R", repository], { stdio: "inherit" });
     const manifest = JSON.parse(readFileSync("project/package.json", "utf8"));
-    Schema.decodeUnknownSync(
-      Schema.Struct({
-        name: Schema.Literal(name),
-        scripts: Schema.Struct({ prepublishOnly: Schema.String }),
-      }),
-    )(manifest);
+    assert.equal(manifest.name, name);
+    assert(typeof manifest.scripts?.prepublishOnly === "string");
+    assert(process.env.GITHUB_OUTPUT);
     writeFileSync(
       "project/package.json",
       JSON.stringify({ ...manifest, version: result.version }, null, 2) + "\n",
@@ -51,25 +44,25 @@ if (import.meta.main) {
     const archive = join(output, "package.tgz");
     renameSync(`${name.slice(1).replace("/", "-")}-${result.version}.tgz`, archive);
     const hash = digest(archive);
-    const exports = verifyArchive(archive, name, {
+    const packedExports = verifyArchive(archive, name, {
       PREVIOUS: previous,
       VERSION: result.version,
       DIGEST: hash,
     });
+    assert.deepEqual(packedExports, manifest.exports, "Packed exports changed");
     const consumer = mkdtempSync(join(tmpdir(), "consumer-"));
     writeFileSync(join(consumer, "package.json"), '{"private":true}');
-    const peer = Schema.decodeUnknownSync(Schema.String.check(Schema.isPattern(/^\d+\.\d+\.\d+$/)))(
-      JSON.parse(readFileSync("project/node_modules/vite-plus/package.json", "utf8")).version,
-    );
+    const peer = JSON.parse(readFileSync("project/node_modules/vite-plus/package.json", "utf8")).version;
+    assert(typeof peer === "string" && /^\d+\.\d+\.\d+$/.test(peer));
     execFileSync(
       "npm",
       ["install", "--ignore-scripts", "--no-fund", "--no-audit", archive, `vite-plus@${peer}`],
       { cwd: consumer, stdio: "inherit" },
     );
-    await smoke(consumer, name, exports);
+    await smoke(consumer, name, manifest.exports);
     writeFileSync("notes.md", result.notes);
     appendFileSync(
-      Schema.decodeUnknownSync(Schema.String)(process.env.GITHUB_OUTPUT),
+      process.env.GITHUB_OUTPUT,
       `previous=${previous}\nversion=${result.version}\ndigest=${hash}\n`,
     );
   }

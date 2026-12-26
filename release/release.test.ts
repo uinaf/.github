@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { smoke } from "./package.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { plan } from "./plan.ts";
-import { digest, publication, verifyArchive, verifySource } from "./publish.ts";
+import { checkStatement, digest, publication, verifyArchive } from "./publish.ts";
 
 function scratch(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), "release-"));
@@ -71,6 +71,20 @@ test("only publish missing versions from the expected baseline", () => {
   assert.throws(() => publication(registry("1.0.2", versions), candidate), /latest/);
   assert.throws(() => publication(registry("1.0.1", versions), { ...candidate, DIGEST: "ff" }), /mismatch/);
   assert.throws(() => publication({}, candidate));
+  for (const VERSION of ["1.0.0", "0.99.99", "01.2.3", "1.0.1-beta", "9007199254740992.0.0"]) {
+    assert.throws(() => publication(registry("1.0.0"), { ...candidate, VERSION }));
+  }
+  assert.equal(
+    publication(registry("1.9.9"), { ...candidate, PREVIOUS: "v1.9.9", VERSION: "1.10.0" }),
+    "publish",
+  );
+});
+
+test("writers load without installed dependencies", (t) => {
+  const dir = scratch(t);
+  const script = new URL("./publish.ts", import.meta.url);
+  copyFileSync(script, join(dir, "publish.ts"));
+  execFileSync(process.execPath, ["--input-type=module", "-e", "await import('./publish.ts')"], { cwd: dir });
 });
 
 test("check the tested bytes, package identity and registry before publishing", (t) => {
@@ -115,14 +129,9 @@ test("bind npm provenance to the caller workflow, commit and archive", () => {
     resolvedDependencies: [{ digest: { gitCommit: "source" } }],
   };
   const subject = [{ digest: { sha512: candidate.DIGEST } }];
-  const payload = Buffer.from(JSON.stringify({ subject, predicate: { buildDefinition } })).toString("base64");
-  const data = {
-    attestations: [
-      { predicateType: "https://slsa.dev/provenance/v1", bundle: { dsseEnvelope: { payload } } },
-    ],
-  };
-  verifySource(data, repo, "source", candidate.DIGEST);
-  assert.throws(() => verifySource(data, repo, "different", candidate.DIGEST));
-  assert.throws(() => verifySource(data, "example/other", "source", candidate.DIGEST));
-  assert.throws(() => verifySource(data, repo, "source", "other"));
+  const data = { subject, predicate: { buildDefinition } };
+  checkStatement(data, repo, "source", candidate.DIGEST);
+  assert.throws(() => checkStatement(data, repo, "different", candidate.DIGEST));
+  assert.throws(() => checkStatement(data, "example/other", "source", candidate.DIGEST));
+  assert.throws(() => checkStatement(data, repo, "source", "other"));
 });

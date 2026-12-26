@@ -11,37 +11,8 @@ concurrency:
   queue: max
 
 jobs:
-  tools:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    outputs:
-      id: ${{ steps.upload.outputs.artifact-id }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ job.workflow_repository }}
-          ref: ${{ job.workflow_sha }}
-          sparse-checkout: release
-          persist-credentials: false
-      - &node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "26.15.1"
-          package-manager-cache: false
-      - run: npm ci --prefix release --ignore-scripts --omit=dev
-      - run: tar -cf tools.tar release
-      - id: upload
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: tools-${{ github.run_attempt }}
-          path: tools.tar
-          if-no-files-found: error
-
   package:
-    needs: tools
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -52,19 +23,25 @@ jobs:
       digest: ${{ steps.pack.outputs.digest }}
       id: ${{ steps.upload.outputs.artifact-id }}
     steps:
+      - &tools
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: tools
+          sparse-checkout: release
+          persist-credentials: false
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26.15.1"
+          package-manager-cache: false
+      - run: npm ci --prefix tools/release --ignore-scripts --omit=dev
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: project
           persist-credentials: false
           fetch-depth: 0
-      - &tools
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          artifact-ids: ${{ needs.tools.outputs.id }}
-          merge-multiple: true
-      - &extract
-        run: tar -xf tools.tar
-      - *node
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: project/package.json
@@ -72,7 +49,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
         working-directory: project
       - id: pack
-        run: node --experimental-import-meta-resolve release/package.ts
+        run: node --experimental-import-meta-resolve tools/release/package.ts
         env:
           GH_TOKEN: ${{ github.token }}
       - id: upload
@@ -86,7 +63,7 @@ jobs:
             notes.md
 
   tag:
-    needs: [tools, package]
+    needs: package
     if: needs.package.outputs.version != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -95,16 +72,16 @@ jobs:
     steps:
       - *node
       - *tools
-      - *extract
-      - run: node release/publish.ts tag
+      - run: node tools/release/publish.ts tag
         env: &candidate
           GH_TOKEN: ${{ github.token }}
+          SIGNER_SHA: ${{ job.workflow_sha }}
           VERSION: ${{ needs.package.outputs.version }}
           PREVIOUS: ${{ needs.package.outputs.previous }}
           DIGEST: ${{ needs.package.outputs.digest }}
 
   npm:
-    needs: [tools, package, tag]
+    needs: [package, tag]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment:
@@ -116,18 +93,17 @@ jobs:
     steps:
       - *node
       - *tools
-      - *extract
       - &payload
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ needs.package.outputs.id }}
           path: payload
           merge-multiple: true
-      - run: node release/publish.ts npm
+      - run: node tools/release/publish.ts npm
         env: *candidate
 
   github:
-    needs: [tools, package, npm]
+    needs: [package, npm]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -135,7 +111,6 @@ jobs:
     steps:
       - *node
       - *tools
-      - *extract
       - *payload
-      - run: node release/publish.ts github
+      - run: node tools/release/publish.ts github
         env: *candidate
