@@ -367,6 +367,12 @@ test("require nonempty CSS and an installed executable for each command", async 
   symlinkSync(join(root, "cli.mjs"), join(commands, "tool"));
   symlinkSync(join(root, "cli.mjs"), join(commands, "library"));
   await smoke(dir, name, undefined, "./cli.mjs");
+  symlinkSync(root, `${root}.cli`);
+  symlinkSync(join(root, "cli.mjs"), join(commands, "library.cli"));
+  await smoke(dir, `${name}.cli`, undefined, "./cli.mjs");
+  for (const command of [".", "..", "../tool", "a/b", "a\\b"]) {
+    await assert.rejects(smoke(dir, name, undefined, { [command]: "./cli.mjs" }), /Invalid command/);
+  }
   await smoke(dir, name, undefined, bin);
   await smoke(dir, name, exports, bin);
   await assert.rejects(smoke(dir, name, undefined, {}));

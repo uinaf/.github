@@ -12,7 +12,8 @@ function commands(name: string, bin: unknown) {
   const entries = typeof bin === "string" ? { [name.slice(name.lastIndexOf("/") + 1)]: bin } : bin;
   assert(entries && typeof entries === "object" && !Array.isArray(entries) && Object.keys(entries).length > 0);
   return Object.fromEntries(Object.entries(entries).map(([command, path]) => {
-    assert(/^[\w-]+$/.test(command) && typeof path === "string" && path.length > 0);
+    assert(/^[\w-][\w.-]*$/.test(command), "Invalid command name");
+    assert(typeof path === "string" && path.length > 0);
     return [command, path.replace(/^\.\//, "")];
   }));
 }
