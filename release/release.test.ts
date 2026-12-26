@@ -6,7 +6,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { plan } from "./plan.ts";
-import { checkStatement, digest, publication, verifyArchive } from "./publish.ts";
+import { checkStatement, digest, publication, target, verifyArchive } from "./publish.ts";
+
+test("only the workflow planner accepts uinaf/.github", (t) => {
+  const env = process.env;
+  t.after(() => { process.env = env; });
+  process.env = { GITHUB_REF: "refs/heads/main", GITHUB_REPOSITORY: "uinaf/.github", GITHUB_SHA: "a".repeat(40) };
+  assert.equal(target("cli").repository, "uinaf/.github");
+  assert.throws(() => target());
+  process.env.GITHUB_REPOSITORY = "another/.github";
+  assert.throws(() => target("cli"));
+});
 
 function scratch(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), "release-"));
@@ -145,7 +155,9 @@ test("plan from protected history even when main advances", async (t) => {
   assert.equal((await plan(dir, "uinaf/slopwake", "v0.1.0", early, "cli"))?.version, "1.0.0");
   assert.equal((await plan(dir, repo, "v0.1.0", early))?.version, "1.0.0");
   assert.equal(await plan(dir, repo, "v0.1.0", first, "cli"), undefined);
+  await assert.rejects(plan(dir, "uinaf/.github", "v0.1.0", first, "cli", "2"), /inspection/);
   git("tag", "v1.0.0");
+  await assert.rejects(plan(dir, repo, "v1.0.0", first, "cli", "3"), /inspection/);
   const docs = commit("docs: explain setup");
   for (const type of ["test", "chore", "build", "ci"]) {
     const change = commit(`${type}: maintain tests`);

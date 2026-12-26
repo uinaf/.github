@@ -33,6 +33,14 @@ try {
   assert(verified);
   check([], { ...source, VERIFIED_PLAN: verified }, true);
 
+  const repo = "uinaf/.github";
+  const sha = "60ac220776f17addfa0ba98385b4103ae91c3ce2";
+  const tag = "v4.12.0";
+  check([], {
+    ...process.env, GITHUB_REPOSITORY: repo, GITHUB_SHA: sha, TAG: tag,
+    VERIFIED_PLAN: JSON.stringify({ repo, sha, tag, assets: [] }),
+  }, true);
+
   mkdirSync(join(cwd, "payload"));
   install(cwd);
   const payload = join(cwd, "payload");

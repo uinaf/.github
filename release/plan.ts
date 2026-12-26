@@ -20,6 +20,7 @@ export async function plan(
   gitTag: string,
   gitHead: string,
   policy: "semver" | "cli" = "semver",
+  attempt = "1",
 ) {
   const git = (...args: string[]) => execFileSync("git", args, { cwd: directory, encoding: "utf8" }).trim();
   const version = gitTag.slice(1);
@@ -27,14 +28,19 @@ export async function plan(
 
   for (const tag of git("tag", "--list").split("\n")) {
     if (stable.test(tag) && semver.gt(tag, version)) {
-      throw new Error(`Reconcile ${tag}: rerun failed jobs in the original release run`);
+      throw new Error(`Reconcile ${tag}: inspect the original run, tag and release before retrying`);
     }
   }
 
   git("merge-base", "--is-ancestor", gitHead, "origin/main");
   const base = git("rev-parse", `refs/tags/${gitTag}^{commit}`);
   const common = git("merge-base", base, gitHead);
-  if (common === gitHead) return;
+  if (common === gitHead) {
+    if (attempt !== "1" && git("tag", "--points-at", gitHead).split("\n").some(tag => stable.test(tag))) {
+      throw new Error("Already tagged: rerun the failed inspection with the original artifacts");
+    }
+    return;
+  }
   if (common !== base) throw new Error("Release and candidate histories diverged");
 
   const fields = git("log", "-z", "--format=%H%x00%cI%x00%B", `${base}..${gitHead}`).split("\0");
