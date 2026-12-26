@@ -37,7 +37,7 @@ Call [publish-cli.yml](.github/workflows/publish-cli.yml) from a `publish` job
 in `.github/workflows/release.yml` on pushes to `main`. Serialize release runs.
 Build and test without write access. Attest the tested archives in a separate job
 in the caller workflow. Enable immutable releases and protect version tags.
-Use this publisher with fewer than 99 visible releases so the draft fits on the first page.
+Use this publisher with fewer than 999 visible releases so the draft fits in ten pages.
 
 Pass the `artifact-id` from `actions/upload-artifact` in this run. Put the
 tested `.tar.gz` archives and `SHA256SUMS` or `checksums.txt` at the artifact
