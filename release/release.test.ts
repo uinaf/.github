@@ -5,7 +5,7 @@ import { smoke } from "./package.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { plan } from "./plan.ts";
+import { plan as sharedPlan } from "./plan.ts";
 import { checkStatement, digest, packageTarget, publication, target, verifyArchive } from "./publish.ts";
 
 test("only the workflow planner accepts uinaf/.github", (t) => {
@@ -27,6 +27,26 @@ function scratch(t: TestContext) {
 const repo = "example/library";
 const name = "@example/library";
 const candidate = { PREVIOUS: "v1.0.0", VERSION: "1.0.1", DIGEST: "ab".repeat(64) };
+
+async function plan(...args: Parameters<typeof sharedPlan>) {
+  const result = await sharedPlan(...args);
+  const [cwd, repository, tag, head, policy = "semver"] = args;
+  const wax = process.env.WAX_PREVIEW;
+  if (process.env.GITHUB_ACTIONS === "true") assert(wax, "Missing verified Wax preview binary");
+  if (!wax) return result;
+  const fields = execFileSync("git", ["log", "-z", "--format=%H%x00%B", `${tag}..${head}`], {
+    cwd, encoding: "utf8",
+  }).split("\0");
+  const commits = [];
+  for (let i = 0; i < fields.length - 1; i += 2) commits.push({ hash: fields[i], message: fields[i + 1].trim() });
+  const preset = ["uinaf/design", "uinaf/workspace-kit", "uinaf/agent-plugin-stuff"].includes(repository)
+    ? "angular" : "conventionalcommits";
+  const date = result?.notes.match(/\((\d{4}-\d\d-\d\d)\)/)?.[1] ?? "2000-01-01";
+  const actual = execFileSync(wax, ["plan-notes", preset, repository === "uinaf/slopwake" ? "app" : policy,
+    tag, repository, date], { input: JSON.stringify(commits), encoding: "utf8", timeout: 5000 });
+  assert.deepEqual(JSON.parse(actual), result ? { state: "planned", ...result } : { state: "skip" });
+  return result;
+}
 
 function payload(t: TestContext, packageName: string) {
   const cwd = scratch(t);
@@ -303,6 +323,19 @@ test("build the unscoped workspace and install its versioned archive offline", (
   } });
   assert.equal(readFileSync(join(cwd, "events"), "utf8"), "run prepublishOnly\nrun prepack\npack --ignore-scripts\n");
   assert.equal(readFileSync(output, "utf8"), `previous=v1.0.0\nversion=1.0.1\ndigest=${digest(join(cwd, "package.tgz"))}\n`);
+});
+
+test("both presets list repeated issue references once per action", async (t) => {
+  const dir = scratch(t);
+  const { git, commit } = history(dir);
+  commit("chore: baseline");
+  git("tag", "v1.0.0");
+  const head = commit("feat: read replies\n\nRefs #69\nRefs #69\nCloses #70\nCloses #70");
+  for (const repository of ["uinaf/design", "uinaf/react-json-logic"]) {
+    const result = await plan(dir, repository, "v1.0.0", head);
+    assert.equal(result?.version, "1.1.0");
+    assert.deepEqual(result.notes.match(/\/issues\/\d+/g), ["/issues/70", "/issues/69"]);
+  }
 });
 
 test("both presets distinguish Git's Reapply from a nested Revert", async (t) => {

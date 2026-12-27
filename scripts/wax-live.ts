@@ -36,10 +36,21 @@ try {
   const repo = "uinaf/.github";
   const sha = "60ac220776f17addfa0ba98385b4103ae91c3ce2";
   const tag = "v4.12.0";
-  check([], {
+  const notes = join(cwd, "notes.md");
+  const workflow = {
     ...process.env, GITHUB_REPOSITORY: repo, GITHUB_SHA: sha, TAG: tag,
+    WORKFLOW_NOTES: notes,
     VERIFIED_PLAN: JSON.stringify({ repo, sha, tag, assets: [] }),
-  }, true);
+  };
+  writeFileSync(notes, `## [4.12.0](https://github.com/uinaf/.github/compare/v4.11.0...v4.12.0) (2026-12-26)
+
+### Features
+
+* publish CLI archives with the notes from the same run ([60ac220](https://github.com/uinaf/.github/commit/${sha}))
+`);
+  check([], workflow, true);
+  writeFileSync(notes, "changed");
+  check([], workflow, false);
 
   mkdirSync(join(cwd, "payload"));
   install(cwd);

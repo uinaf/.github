@@ -1,15 +1,15 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const repo = "uinaf/wax";
-const version = "0.10.0";
-const commit = "cfeb2326a198d30c746c6ecf63d3e640b0fdd064";
+const version = "0.12.0";
+const commit = "eb68bf63eead71673aa3b70c5dc5083c4162e5c7";
 const archive = `wax-${version}-linux-x64.tar.gz`;
-const digest = "722d15a5f210f6c1b081f2614a01c1ec5bd0abbb815d6749b15cf2779a3ef107";
+const digest = "0927a637496642286b4ca7f582f8361496fbc48adc25db59ff662808bc600ff4";
 
 export function verifyArchive(bytes: Buffer) {
   assert.equal(createHash("sha256").update(bytes).digest("hex"), digest, "Unexpected wax archive");
@@ -95,7 +95,12 @@ export function verifyPlatform(image: string, platform: string, read = inspectIm
   assert.equal(`${config.os}/${config.architecture}`, platform, "Wrong image platform");
 }
 
-if (import.meta.main) {
+if (import.meta.main && process.argv[2] === "install-preview") {
+  assert(process.env.RUNNER_TEMP);
+  const cwd = join(process.env.RUNNER_TEMP, "preview");
+  mkdirSync(cwd);
+  install(cwd);
+} else if (import.meta.main) {
   const container = process.argv[2] === "inspect-ghcr" ? containerArgs(process.env) : undefined;
   const cwd = mkdtempSync(join(tmpdir(), "wax-"));
   try {
@@ -117,7 +122,8 @@ if (import.meta.main) {
       const run = (...args: string[]) => execFileSync("./wax", args,
         { cwd, timeout: 300_000, stdio: "inherit" });
       if (GITHUB_REPOSITORY === "uinaf/.github") {
-        assert(!CHECKSUMS && !ARCHIVES);
+        assert(!CHECKSUMS && !ARCHIVES && process.env.WORKFLOW_NOTES);
+        copyFileSync(process.env.WORKFLOW_NOTES, join(cwd, "notes.md"));
         run("prepare-workflow", GITHUB_REPOSITORY, TAG, GITHUB_SHA);
         run("inspect");
       } else {
