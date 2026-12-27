@@ -4,7 +4,11 @@ import { copyFileSync, writeFileSync } from "node:fs";
 
 const { GITHUB_REPOSITORY: repo, BASE: tag, BASE_SHA: sha, FAULT: fault } = process.env;
 const args = process.argv.slice(2);
-if (args[0] === "release" && args[1] === "download") {
+if (process.argv[1].endsWith("/date")) {
+  assert.deepEqual(args, ["-u", "+%Y-%m-%d"]);
+  assert(process.env.HEADER_DATE);
+  console.log(process.env.HEADER_DATE);
+} else if (args[0] === "release" && args[1] === "download") {
   assert(process.env.WAX_ARCHIVE);
   assert.equal(args[4], "uinaf/wax");
   assert.match(args[6], /^wax-\d+\.\d+\.\d+-linux-x64\.tar\.gz$/);

@@ -5,10 +5,33 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { smoke } from "./package.ts";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { plan as sharedPlan } from "./planner.fixture.ts";
+import { gitEnv, plan as sharedPlan } from "./planner.fixture.ts";
 import { digest, packageTarget, target, verifyArchive } from "./archive.ts";
+
+const wax = process.env.WAX_PREVIEW;
+const differential = process.env.WAX_DIFFERENTIAL === "1" || process.env.GITHUB_ACTIONS === "true" || !!wax;
+const nativeTest = { skip: !differential && "Set WAX_PREVIEW" };
+const headerDate = "2025-01-02";
+let reportedPreview = false;
+
+function preview() {
+  assert(wax, "Set WAX_PREVIEW for the native planner comparison");
+  assert(isAbsolute(wax), "WAX_PREVIEW must be an absolute path");
+  if (!reportedPreview) {
+    console.log(`Wax preview sha256:${createHash("sha256").update(readFileSync(wax)).digest("hex")}`);
+    reportedPreview = true;
+  }
+  return wax;
+}
+
+function plannerTest(name: string, run: (t: TestContext) => Promise<void>) {
+  test(name, async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: Date.parse(`${headerDate}T12:00:00Z`) });
+    await run(t);
+  });
+}
 
 test("only the workflow planner accepts uinaf/.github", (t) => {
   const env = process.env;
@@ -16,7 +39,7 @@ test("only the workflow planner accepts uinaf/.github", (t) => {
   process.env = { GITHUB_REF: "refs/heads/main", GITHUB_REPOSITORY: "uinaf/.github", GITHUB_SHA: "a".repeat(40) };
   assert.throws(() => target());
   process.env = env;
-  if (env.GITHUB_ACTIONS !== "true" && !env.WAX_PREVIEW) return;
+  if (!differential) return;
   const dir = scratch(t);
   const { git, commit } = history(dir);
   commit("chore: baseline");
@@ -39,13 +62,13 @@ const candidate = { PREVIOUS: "v1.0.0", VERSION: "1.0.1", DIGEST: "ab".repeat(64
 
 function nativePlan(args: Parameters<typeof sharedPlan>, fault = "", wrapper = false) {
   const [dir, repository, tag, head, policy = "semver", attempt = "1"] = args;
-  const wax = process.env.WAX_PREVIEW;
-  assert(wax, "Missing verified Wax preview binary");
+  const wax = preview();
   const cwd = mkdtempSync(join(dir, "planner-"));
   const gh = join(cwd, "gh");
   copyFileSync(new URL("./planner-gh.fixture.ts", import.meta.url), gh);
   chmodSync(gh, 0o755);
-  const base = execFileSync("git", ["rev-parse", `${tag}^{commit}`], { cwd: dir, encoding: "utf8" }).trim();
+  copyFileSync(gh, join(cwd, "date"));
+  const base = execFileSync("git", ["rev-parse", `${tag}^{commit}`], { cwd: dir, env: gitEnv(dir), encoding: "utf8" }).trim();
   const output = join(cwd, "output");
   writeFileSync(output, "existing=1\n");
   const kind = policy === "cli" ? "cli" : "npm";
@@ -53,13 +76,15 @@ function nativePlan(args: Parameters<typeof sharedPlan>, fault = "", wrapper = f
   const command = wrapper ? [join(import.meta.dirname, "../scripts/wax.ts"), "plan", kind] : ["plan", kind, dir];
   const result = spawnSync(wrapper ? process.execPath : wax, command, {
     cwd, encoding: "utf8", timeout: 10000, env: {
-      PATH: `${cwd}:${process.env.PATH}`, HOME: cwd, GITHUB_REF: "refs/heads/main", GITHUB_EVENT_NAME: "push",
+      ...gitEnv(cwd), PATH: `${cwd}:${process.env.PATH}`, GITHUB_REF: "refs/heads/main", GITHUB_EVENT_NAME: "push",
+      HEADER_DATE: headerDate,
       GITHUB_REPOSITORY: repository, GITHUB_SHA: head, GITHUB_RUN_ATTEMPT: attempt, GITHUB_OUTPUT: output,
       BASE: tag, BASE_SHA: base, FAULT: fault,
       WAX_ARCHIVE: process.env.WAX_ARCHIVE,
     },
   });
   const notes = join(cwd, "notes.md");
+  if (result.error) throw result.error;
   assert(result.stdout, result.stderr);
   const parsed = JSON.parse(result.stdout);
   if (parsed.state === "planned") {
@@ -76,7 +101,7 @@ function nativePlan(args: Parameters<typeof sharedPlan>, fault = "", wrapper = f
 }
 
 async function plan(...args: Parameters<typeof sharedPlan>) {
-  if (!process.env.WAX_PREVIEW && process.env.GITHUB_ACTIONS !== "true") return sharedPlan(...args);
+  if (!differential) return sharedPlan(...args);
   const actual = nativePlan(args);
   const result = await sharedPlan(...args).catch((error) => {
     assert.equal(actual.state, "reconcile");
@@ -129,7 +154,7 @@ function finalize(t: TestContext, scenario: string, repository = repo, packageNa
   return { ...result, events };
 }
 
-const npmTest = { skip: !process.env.WAX_PREVIEW && process.env.GITHUB_ACTIONS !== "true" && "Set WAX_PREVIEW" };
+const npmTest = nativeTest;
 
 test("only an audited, freshly staged formula can reach the signed push", () => {
   const source = readFileSync(join(import.meta.dirname, "../.github/workflows/update-formula.yml"), "utf8");
@@ -196,8 +221,7 @@ function uploadCommand() {
 }
 
 function runNpm(cwd: string, env: NodeJS.ProcessEnv) {
-  const wax = process.env.WAX_PREVIEW;
-  assert(wax, "Missing verified Wax preview binary");
+  const wax = preview();
   for (const program of ["gh", "curl", "sleep", "npm"]) {
     const fixture = program === "gh" && env.OPERATION === "npm" ? "./planner-gh.fixture.ts" : "./npm.fixture.ts";
     copyFileSync(new URL(fixture, import.meta.url), join(cwd, program));
@@ -471,7 +495,7 @@ function history(dir: string) {
         "tag.gpgSign=false",
         ...args,
       ],
-      { cwd: dir, encoding: "utf8" },
+      { cwd: dir, env: gitEnv(dir), encoding: "utf8" },
     ).trim();
   function commit(message: string) {
     git("commit", "--allow-empty", "-m", message);
@@ -520,7 +544,7 @@ test("build the unscoped workspace and install its versioned archive offline", (
   assert(!existsSync(output));
 });
 
-test("both presets list repeated issue references once per action", async (t) => {
+plannerTest("both presets list repeated issue references once per action", async (t) => {
   const dir = scratch(t);
   const { git, commit } = history(dir);
   commit("chore: baseline");
@@ -533,7 +557,7 @@ test("both presets list repeated issue references once per action", async (t) =>
   }
 });
 
-test("both presets distinguish Git's Reapply from a nested Revert", async (t) => {
+plannerTest("both presets distinguish Git's Reapply from a nested Revert", async (t) => {
   const dir = scratch(t);
   const { git, commit } = history(dir);
   commit("chore: baseline");
@@ -581,7 +605,7 @@ test("the production wrapper plans, skips and stops on a mutable release", {
   }
 });
 
-test("a dashed subject does not block the next fix", async (t) => {
+plannerTest("a dashed subject does not block the next fix", async (t) => {
   const dir = scratch(t);
   const { git, commit } = history(dir);
   commit("chore: baseline");
@@ -593,7 +617,7 @@ test("a dashed subject does not block the next fix", async (t) => {
   }
 });
 
-test("both presets handle breaking scopes, trailers, Markdown and Git metadata", async (t) => {
+plannerTest("both presets handle breaking scopes, trailers, Markdown and Git metadata", async (t) => {
   for (const message of [
     "fix(api)!: replace foo(): use bar",
     "fix: change API\n\n* BREAKING CHANGE: remove endpoint",
@@ -617,8 +641,27 @@ test("both presets handle breaking scopes, trailers, Markdown and Git metadata",
   }
 });
 
-test("native planning refuses missing proof and divergent history", (t) => {
-  if (!process.env.WAX_PREVIEW && process.env.GITHUB_ACTIONS !== "true") return t.skip("Set WAX_PREVIEW");
+plannerTest("native planner comparison includes the second parent", async (t) => {
+  if (!differential) return t.skip("Set WAX_PREVIEW");
+  const dir = scratch(t);
+  const { git, commit } = history(dir);
+  const base = commit("fix: previous release");
+  git("tag", "-a", "v1.2.3", "-m", "release");
+  const main = commit("fix: main repair");
+  git("checkout", "-qb", "side", base);
+  const side = commit("feat: side feature");
+  git("checkout", "-q", "main");
+  const head = git("commit-tree", "HEAD^{tree}", "-p", main, "-p", side, "-m", "fix: merge repair");
+  git("update-ref", "refs/remotes/origin/main", head);
+  t.diagnostic(`Wax plan cli ${head}`);
+  const result = await plan(dir, "example/tool", "v1.2.3", head, "cli");
+  assert.equal(result?.version, "1.3.0");
+  assert.match(result.notes, /^## .* \(2025-01-02\)\n/);
+  for (const sha of [main, side, head]) assert(result.notes.includes(`/commit/${sha}`));
+  t.diagnostic(`Planned ${result.version}`);
+});
+
+test("native planning refuses missing proof and divergent history", nativeTest, (t) => {
   const dir = scratch(t);
   const { git, commit } = history(dir);
   const root = commit("chore: root");
@@ -634,7 +677,7 @@ test("native planning refuses missing proof and divergent history", (t) => {
   assert.equal(nativePlan([dir, repo, "v1.0.0", head]).state, "reconcile");
 });
 
-test("plan from protected history even when main advances", async (t) => {
+plannerTest("plan from protected history even when main advances", async (t) => {
   const dir = scratch(t);
   const { git, commit } = history(dir);
   const first = commit("feat: first release");

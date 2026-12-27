@@ -6,6 +6,13 @@ import semver from "semver";
 const angular = new Set(["uinaf/design", "uinaf/workspace-kit", "uinaf/agent-plugin-stuff"]);
 const stable = /^v\d+\.\d+\.\d+$/;
 
+export function gitEnv(directory: string) {
+  return {
+    PATH: process.env.PATH, HOME: directory, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_AUTHOR_DATE: "2025-01-01T00:00:00Z", GIT_COMMITTER_DATE: "2025-01-01T00:00:00Z", TZ: "UTC", LC_ALL: "C",
+  };
+}
+
 export async function plan(
   directory: string,
   repository: string,
@@ -14,7 +21,7 @@ export async function plan(
   policy: "semver" | "cli" = "semver",
   attempt = "1",
 ) {
-  const git = (...args: string[]) => execFileSync("git", args, { cwd: directory, encoding: "utf8" }).trim();
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: directory, env: gitEnv(directory), encoding: "utf8" }).trim();
   const version = gitTag.slice(1);
   if (!stable.test(gitTag) || !semver.valid(version)) throw new Error(`Expected a stable tag: ${gitTag}`);
 
