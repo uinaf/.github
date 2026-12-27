@@ -1,11 +1,25 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { inspect } from "./inspect-release.ts";
 import { comparePlans, containerArgs, verifyArchive, verifyArtifactTags, verifyPlatform, verifyTags } from "./wax.ts";
+
+test("a failed preview download leaves the runner ready for a retry", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "preview-test-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const result = spawnSync(process.execPath, [join(import.meta.dirname, "wax.ts"), "install-preview"], {
+      env: { RUNNER_TEMP: dir, PATH: dir }, encoding: "utf8", timeout: 10_000,
+    });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /gh ENOENT/);
+    assert.deepEqual(readdirSync(dir), []);
+  }
+});
 
 test("an OCI artifact requires the expected manifest bytes and type at every tag", () => {
   const type = "application/vnd.example.archive";

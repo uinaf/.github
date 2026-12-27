@@ -86,8 +86,20 @@ exists, the next eligible push can release the pending changes.
    and `refs/heads/main`. For a draft, check its ID against `Draft creation response ID` in the publisher log,
    its marker against the run ID and plan digest, and every upload against the plan.
 3. Stop if the creation response is missing, any write is ambiguous or any
-   evidence differs. Escalate to a maintainer. A rerun cannot finish a partial
-   draft. After reconciliation, verify the immutable release before updating Homebrew.
+   evidence differs. Keep the run URL, artifact IDs and publisher log. A retry
+   cannot finish a partial draft.
+
+**Maintainers:** Keep other writers stopped. Confirm from the original run
+which writes never started. A missing asset in a single API response cannot
+establish this. If only the tag exists, investigate before doing anything else.
+Never create a second draft to recover a lost response.
+
+For a matching draft, use its numeric ID. Add only original files whose uploads
+never started. Read back the tag target, draft ID, marker and every asset's
+name, state and SHA-256 digest. Stop if any check fails or a request loses its
+reply. Once the complete set matches, publish that draft with the tag as its
+title and the exact `notes.md` as its body. Re-run failed jobs to check the
+immutable release before updating Homebrew.
 
 ## Recover a workflow release
 
