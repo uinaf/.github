@@ -5,14 +5,14 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const repo = "uinaf/bloodletter";
-const version = "0.9.1";
-const commit = "7b78248b26e52123ce6e27a9db501eb6e8af68fd";
-const archive = `bloodletter-${version}-linux-x64.tar.gz`;
-const digest = "b3bbffd7ddaa55dd1ac9799077e8cc80a03488b309a1bc2e618f8a2a1eadef28";
+const repo = "uinaf/wax";
+const version = "0.10.0";
+const commit = "cfeb2326a198d30c746c6ecf63d3e640b0fdd064";
+const archive = `wax-${version}-linux-x64.tar.gz`;
+const digest = "722d15a5f210f6c1b081f2614a01c1ec5bd0abbb815d6749b15cf2779a3ef107";
 
 export function verifyArchive(bytes: Buffer) {
-  assert.equal(createHash("sha256").update(bytes).digest("hex"), digest, "Unexpected bloodletter archive");
+  assert.equal(createHash("sha256").update(bytes).digest("hex"), digest, "Unexpected wax archive");
 }
 
 export function comparePlans(actual: string, expected: string) {
@@ -35,7 +35,7 @@ export function install(cwd: string) {
   run("gh", "release", "verify-asset", `v${version}`, archive, "-R", repo);
   run("gh", "attestation", "verify", archive, "-R", repo, "--source-digest", commit,
     "--source-ref", "refs/heads/main", "--signer-workflow", `${repo}/.github/workflows/release.yml`);
-  run("tar", "-xzf", archive, "bloodletter");
+  run("tar", "-xzf", archive, "wax");
 }
 
 export function containerArgs(env: NodeJS.ProcessEnv) {
@@ -97,11 +97,11 @@ export function verifyPlatform(image: string, platform: string, read = inspectIm
 
 if (import.meta.main) {
   const container = process.argv[2] === "inspect-ghcr" ? containerArgs(process.env) : undefined;
-  const cwd = mkdtempSync(join(tmpdir(), "bloodletter-"));
+  const cwd = mkdtempSync(join(tmpdir(), "wax-"));
   try {
     install(cwd);
     if (container) {
-      execFileSync(join(cwd, "bloodletter"), container, { stdio: "inherit", timeout: 360_000 });
+      execFileSync(join(cwd, "wax"), container, { stdio: "inherit", timeout: 360_000 });
       if (process.env.ARTIFACT_TYPE) {
         verifyArtifactTags(container, process.env.ARTIFACT_TYPE);
       } else {
@@ -109,12 +109,12 @@ if (import.meta.main) {
         verifyTags(container);
       }
     } else if (process.argv[2] === "inspect-npm") {
-      execFileSync(join(cwd, "bloodletter"), ["inspect-npm"], { stdio: "inherit" });
+      execFileSync(join(cwd, "wax"), ["inspect-npm"], { stdio: "inherit" });
     } else {
       assert.equal(process.argv.length, 2);
       const { GITHUB_REPOSITORY, GITHUB_SHA, TAG, CHECKSUMS, ARCHIVES, VERIFIED_PLAN } = process.env;
       assert(GITHUB_REPOSITORY && GITHUB_SHA && TAG && VERIFIED_PLAN);
-      const run = (...args: string[]) => execFileSync("./bloodletter", args,
+      const run = (...args: string[]) => execFileSync("./wax", args,
         { cwd, timeout: 300_000, stdio: "inherit" });
       if (GITHUB_REPOSITORY === "uinaf/.github") {
         assert(!CHECKSUMS && !ARCHIVES);

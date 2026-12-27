@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { inspect } from "./inspect-release.ts";
-import { comparePlans, containerArgs, verifyArchive, verifyArtifactTags, verifyPlatform, verifyTags } from "./bloodletter.ts";
+import { comparePlans, containerArgs, verifyArchive, verifyArtifactTags, verifyPlatform, verifyTags } from "./wax.ts";
 
 test("an OCI artifact requires the expected manifest bytes and type at every tag", () => {
   const type = "application/vnd.example.archive";
@@ -220,7 +220,7 @@ test("passes only fully verified bytes to the second inspector", () => {
   }, record);
   assert.equal(failed.state, "unresolved");
   assert.equal(plans.length, 1);
-  assert.throws(() => verifyArchive(Buffer.from("wrong download")), /Unexpected bloodletter archive/);
+  assert.throws(() => verifyArchive(Buffer.from("wrong download")), /Unexpected wax archive/);
 });
 
 const conflicts: Record<string, (f: ReturnType<typeof fixture>) => void> = {

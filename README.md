@@ -10,7 +10,7 @@ Repository-local files take precedence.
 This repository publishes only its source and notes. Its [release workflow](.github/workflows/release.yml)
 passes the notes artifact ID and tag to the publisher. Inspection compares the
 original `WORKFLOW_NOTES` file with the release body and checks the signed commit.
-Bloodletter must independently confirm the same release plan.
+Wax must independently confirm the same release plan.
 Re-run failed jobs only. A full rerun on a tagged commit stops at planning.
 If publication stopped, [check the original run](#recover-a-workflow-release).
 
@@ -62,10 +62,10 @@ in the caller workflow. Enable immutable releases and protect version tags.
 Use this publisher with fewer than 999 visible releases so the draft fits in ten pages.
 
 Pass the `artifact-id` from `actions/upload-artifact` in this run. Put the
-tested `.tar.gz` archives and `SHA256SUMS` or `checksums.txt` at the artifact
+tested `.tar.gz` or `.zip` archives and `SHA256SUMS` or `checksums.txt` at the artifact
 root. Pass `notes-id` from the planner and the same `tag`, `checksums` and
 `archives` as the [inspection job](#inspect-a-published-cli-release).
-For a [prepared payload](https://github.com/uinaf/bloodletter#publish-from-github-actions),
+For a [prepared payload](https://github.com/uinaf/wax#publish-from-github-actions),
 pass only `artifact-id`. Grant `contents: write`, `actions: read` and `attestations: read`.
 The publisher verifies its own binary before checking the caller’s archives.
 It never checks out the caller. Run the read-only check below only when
@@ -80,7 +80,7 @@ Even a setup failure in the writer makes retries read-only. If no tag or draft
 exists, the next eligible push can release the pending changes.
 
 1. Stop further writes. Recover the original notes and archives by artifact ID.
-   For a flat artifact, repeat [`prepare`](https://github.com/uinaf/bloodletter#publish-from-github-actions)
+   For a flat artifact, repeat [`prepare`](https://github.com/uinaf/wax#publish-from-github-actions)
    with the original input order. Compare the tag target with the run commit.
 2. Check each archive's build attestation against the caller workflow, commit
    and `refs/heads/main`. For a draft, check its ID against `Draft creation response ID` in the publisher log,
@@ -93,7 +93,7 @@ exists, the next eligible push can release the pending changes.
 
 For `uinaf/.github`, download `notes.md` by the original planner's artifact ID.
 There are no archives. In a clean directory with those notes, run
-`bloodletter prepare-workflow uinaf/.github TAG SHA` with the original publisher
+`wax prepare-workflow uinaf/.github TAG SHA` with the original publisher
 version, tag and run commit to recreate `verified.json`.
 
 - If the writer failed before reserving a tag and no draft exists, the next
@@ -132,11 +132,11 @@ Pass the stable `tag`, the SHA-256 file name as `checksums`, and the expected
 in the caller's `release.yml`. The check expects an immutable GitHub release
 with a lightweight tag and `sha256sum` output for every archive.
 
-After verification, [bloodletter](https://github.com/uinaf/bloodletter) independently
+After verification, [Wax](https://github.com/uinaf/wax) independently
 checks the release from the expected filenames and source. Set `require-bloodletter: true`
 to stop downstream jobs if the comparison fails. The default is a warning. The comparison
 supports the archive and checksum names [accepted by the publisher](#publish-cli-archives). The workflow
-checks the [pinned archive](scripts/bloodletter.ts) and its provenance before use.
+checks the [pinned archive](scripts/wax.ts) and its provenance before use.
 
 To inspect a past release locally with Node 26 and an authenticated GitHub CLI:
 
@@ -243,13 +243,13 @@ release:
 
 Queue main pushes without cancellation. If publication stops after tagging,
 rerun failed jobs in the original run. An unfinished tag blocks later releases.
-Before creating the GitHub release, [bloodletter](https://github.com/uinaf/bloodletter)
+Before creating the GitHub release, [Wax](https://github.com/uinaf/wax)
 downloads the registry tarball and compares it with the tested archive.
 It checks npm's signed provenance against the caller commit and pinned workflow.
 On every attempt, the publisher checks that the GitHub release body matches the original notes exactly.
 If the pinned inspector cannot finish, preserve the original artifact and
 release notes. Check the tag target against the run commit. Run a verified
-[`inspect-npm`](https://github.com/uinaf/bloodletter#readme) with that artifact
+[`inspect-npm`](https://github.com/uinaf/wax#readme) with that artifact
 and the original run's inputs, including the original signer SHA.
 Only after it returns `complete`, check for an existing GitHub release or draft.
 If neither exists, a maintainer can publish the original notes on the existing

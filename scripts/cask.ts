@@ -6,7 +6,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { comparePlans, install } from "./bloodletter.ts";
+import { comparePlans, install } from "./wax.ts";
 import { backoffSeconds } from "../release/publish.ts";
 
 const repo = "uinaf/slopwake";
@@ -60,20 +60,20 @@ export function verifySigned(dir: string, plan: string, sha: string, version: st
   comparePlans(plan, JSON.stringify({ repo, sha, tag: `v${version}`, assets }));
 }
 
-function bloodletter(cwd: string, ...args: string[]) {
-  execFileSync("./bloodletter", args, { cwd, stdio: "inherit", timeout: 300_000 });
+function wax(cwd: string, ...args: string[]) {
+  execFileSync("./wax", args, { cwd, stdio: "inherit", timeout: 300_000 });
 }
 
 export function prepare(version: string, sha: string, output: string,
-  tools = { latest, install, bloodletter, run }, workspace = process.cwd()) {
+  tools = { latest, install, wax, run }, workspace = process.cwd()) {
   const tag = `v${version}`;
   if (!isLatest(tag, tools.latest)) return appendFileSync(output, "state=stale\n");
   const cwd = mkdtempSync(join(tmpdir(), "cask-"));
   try {
     tools.install(cwd);
-    tools.bloodletter(cwd, "verify", repo, tag, sha, "SHA256SUMS", `slopwake-${version}-macos-universal.zip`);
+    tools.wax(cwd, "verify", repo, tag, sha, "SHA256SUMS", `slopwake-${version}-macos-universal.zip`);
     verifySigned(join(workspace, "signed"), readFileSync(join(cwd, "verified.json"), "utf8"), sha, version);
-    tools.bloodletter(cwd, "tap", resolve(workspace, tap, file));
+    tools.wax(cwd, "tap", resolve(workspace, tap, file));
     const proposal = join(cwd, "proposal", file);
     const changed = existsSync(proposal);
     const cask = readFileSync(changed ? proposal : join(workspace, tap, file));
