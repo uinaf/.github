@@ -5,7 +5,48 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { inspect } from "./inspect-release.ts";
-import { comparePlans, verifyArchive } from "./bloodletter.ts";
+import { comparePlans, containerArgs, verifyArchive, verifyPlatform, verifyTags } from "./bloodletter.ts";
+
+test("a tag moving after the package read blocks the pin", () => {
+  const digest = `sha256:${"a".repeat(64)}`;
+  const args = ["inspect-ghcr", "example/tool", digest, "1.2.3", "sha-abc"];
+  const reads: string[] = [];
+  verifyTags(args, (ref, field) => {
+    assert.equal(field, "Manifest");
+    reads.push(ref);
+    return JSON.stringify({ digest });
+  });
+  assert.deepEqual(reads, ["ghcr.io/example/tool:1.2.3", "ghcr.io/example/tool:sha-abc"]);
+  for (const moved of reads) {
+    assert.throws(() => verifyTags(args, ref => JSON.stringify({ digest: ref === moved ? "other" : digest })),
+      /Registry digest mismatch/);
+  }
+});
+
+test("check the config for a single manifest or a platform in an image index", () => {
+  const image = `ghcr.io/example/tool@sha256:${"a".repeat(64)}`;
+  const arm = { os: "linux", architecture: "arm64" };
+  for (const config of [arm, { "linux/arm64": arm }, { "linux/arm64/v8": arm }]) {
+    verifyPlatform(image, "linux/arm64", ref => {
+      assert.equal(ref, image);
+      return JSON.stringify(config);
+    });
+  }
+  for (const config of [{}, { "linux/amd64": arm }, { "linux/arm64/v9": arm }, { "linux/arm64": { ...arm, architecture: "amd64" } }]) {
+    assert.throws(() => verifyPlatform(image, "linux/arm64", () => JSON.stringify(config)), /Wrong image platform/);
+  }
+});
+
+test("container inspection preserves tag boundaries and requires every named tag", () => {
+  const env = { GITHUB_REPOSITORY_OWNER: "Example", PACKAGE: "tool", PLATFORM: "linux/arm64",
+    DIGEST: `sha256:${"a".repeat(64)}`, TAGS: "1.2.3\r\nsha-abc\r\n" };
+  assert.throws(() => containerArgs({ ...env, PLATFORM: "darwin/arm64" }), assert.AssertionError);
+  assert.deepEqual(containerArgs(env), ["inspect-ghcr", "example/tool", env.DIGEST, "1.2.3", "sha-abc"]);
+  for (const TAGS of ["", "\n", "1.2.3\n\n", "\nsha-abc"]) {
+    assert.throws(() => containerArgs({ ...env, TAGS }), assert.AssertionError);
+  }
+  assert.throws(() => containerArgs({ ...env, DIGEST: "" }), assert.AssertionError);
+});
 
 test("independent plans may reorder assets but must agree on source, names and digests", () => {
   const assets = [{ name: "a", digest: "one" }, { name: "b", digest: "two" }];

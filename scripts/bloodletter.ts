@@ -6,10 +6,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const repo = "uinaf/bloodletter";
-const version = "0.8.2";
-const commit = "b74b03c2d103f3069308a2671ecbb1d32f1d3261";
+const version = "0.9.1";
+const commit = "7b78248b26e52123ce6e27a9db501eb6e8af68fd";
 const archive = `bloodletter-${version}-linux-x64.tar.gz`;
-const digest = "21a7ab1af29f9ceffd2b4a37e3378b4fa4c5c6961f7369f5bfe5a6760e868bea";
+const digest = "b3bbffd7ddaa55dd1ac9799077e8cc80a03488b309a1bc2e618f8a2a1eadef28";
 
 export function verifyArchive(bytes: Buffer) {
   assert.equal(createHash("sha256").update(bytes).digest("hex"), digest, "Unexpected bloodletter archive");
@@ -38,11 +38,44 @@ export function install(cwd: string) {
   run("tar", "-xzf", archive, "bloodletter");
 }
 
+export function containerArgs(env: NodeJS.ProcessEnv) {
+  const { GITHUB_REPOSITORY_OWNER: owner, PACKAGE: name, DIGEST, TAGS, PLATFORM } = env;
+  assert(owner && name && DIGEST && TAGS);
+  assert.match(PLATFORM ?? "", /^linux\/(arm64|amd64)$/);
+  const tags = TAGS.replace(/\r?\n$/, "").split(/\r?\n/);
+  assert(tags.every(tag => tag.length > 0), "Missing container tag");
+  return ["inspect-ghcr", `${owner.toLowerCase()}/${name}`, DIGEST, ...tags];
+}
+
+function inspectImage(ref: string, field: "Image" | "Manifest") {
+  return execFileSync("docker", ["buildx", "imagetools", "inspect", ref, "--format", `{{json .${field}}}`],
+    { encoding: "utf8", timeout: 60_000 });
+}
+
+export function verifyTags(args: string[], read = inspectImage) {
+  const [, name, digest, ...tags] = args;
+  for (const tag of tags) {
+    const ref = `ghcr.io/${name}:${tag}`;
+    assert.equal(JSON.parse(read(ref, "Manifest")).digest, digest, `Registry digest mismatch for ${ref}`);
+  }
+}
+
+export function verifyPlatform(image: string, platform: string, read = inspectImage) {
+  const configs = JSON.parse(read(image, "Image"));
+  const config = configs[platform] ?? (platform === "linux/arm64" ? configs["linux/arm64/v8"] : undefined) ?? configs;
+  assert.equal(`${config.os}/${config.architecture}`, platform, "Wrong image platform");
+}
+
 if (import.meta.main) {
+  const container = process.argv[2] === "inspect-ghcr" ? containerArgs(process.env) : undefined;
   const cwd = mkdtempSync(join(tmpdir(), "bloodletter-"));
   try {
     install(cwd);
-    if (process.argv[2] === "inspect-npm") {
+    if (container) {
+      execFileSync(join(cwd, "bloodletter"), container, { stdio: "inherit", timeout: 360_000 });
+      verifyPlatform(`ghcr.io/${container[1]}@${container[2]}`, process.env.PLATFORM ?? "");
+      verifyTags(container);
+    } else if (process.argv[2] === "inspect-npm") {
       execFileSync(join(cwd, "bloodletter"), ["inspect-npm"], { stdio: "inherit" });
     } else {
       assert.equal(process.argv.length, 2);
