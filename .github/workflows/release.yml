@@ -33,7 +33,7 @@ jobs:
   inspect:
     needs: [plan, publish]
     if: needs.publish.outputs.state == 'complete'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     env:
       TAG: v${{ needs.plan.outputs.version }}
