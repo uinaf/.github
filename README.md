@@ -187,8 +187,8 @@ A repository without enforced required checks sets
 `"platformAutomerge": false`. A repository whose rules require up-to-date
 branches sets `"rebaseWhen": "behind-base-branch"`.
 
-Renovate opens routine updates from 00:00 to 05:59 Istanbul time on
-Tuesday for uinaf, Wednesday for putdotio and Thursday for altaywtf.
+Renovate opens routine updates for uinaf, putdotio and altaywtf on
+Sundays from 00:00 to 05:59 Istanbul time.
 `altaywtf/dotfiles` keeps its daily schedule and immediate tool updates.
 Security alerts, Node and Python patch and minor updates, and initial pins
 can open at any time. Existing PRs can still rebase outside the window.
