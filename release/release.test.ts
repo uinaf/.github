@@ -124,6 +124,10 @@ test("only a new reservation or explicitly skipped npm writer permits a first up
   const first = finalize(t, "npm", repo, name, "npm", "2", "2");
   assert.equal(first.status, 0, first.stderr);
   assert.deepEqual(first.events, ["publish"]);
+  const capped = finalize(t, "skipped-job", repo, name, "npm", "10");
+  assert.equal(capped.status, 1);
+  assert.match(capped.stderr, /npm publication is unconfirmed/);
+  assert(!capped.events.includes("publish"));
   for (const scenario of ["skipped-job", "skipped-step", "partial", "unknown", "mixed"]) {
     const retry = finalize(t, scenario, repo, name, "npm", "3", scenario === "skipped-job" ? "" : "1");
     if (scenario.startsWith("skipped")) {

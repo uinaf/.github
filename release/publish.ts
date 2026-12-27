@@ -190,7 +190,7 @@ function skippedPublisher(data: unknown, run: string, attempt: number, sha: stri
   return job.conclusion === "failure" && steps.length === 1 && steps[0].conclusion === "skipped";
 }
 
-function mayPublish(repository: string, sha: string) {
+async function mayPublish(repository: string, sha: string) {
   const { GITHUB_RUN_ID: run, GITHUB_RUN_ATTEMPT: attempt, RESERVED_ATTEMPT: reserved } = process.env;
   if (!attempt || !/^[1-9]\d*$/.test(attempt)) return false;
   if (reserved === attempt) return true;
@@ -198,8 +198,10 @@ function mayPublish(repository: string, sha: string) {
   try {
     for (let n = 1; n < Number(attempt); n++) {
       const path = `repos/${repository}/actions/runs/${run}/attempts/${n}/jobs?per_page=100`;
-      const jobs = execFileSync("gh", ["api", path], { encoding: "utf8", timeout: 5000 });
-      if (!skippedPublisher(JSON.parse(jobs), run, n, sha)) return false;
+      const response = await fetch(`https://api.github.com/${path}`, {
+        redirect: "error", signal: AbortSignal.timeout(5000),
+      });
+      if (!response.ok || !skippedPublisher(await response.json(), run, n, sha)) return false;
     }
     return true;
   } catch (error) {
@@ -255,7 +257,7 @@ async function run(operation: string) {
       checkTag();
       verifyArchive("payload/package.tgz", name, release);
       if (await status() === "complete") return;
-      if (!mayPublish(repository, sha)) {
+      if (!await mayPublish(repository, sha)) {
         console.log("Checking the original npm publication without repeating it");
         await waitForEvidence(180, async () => {
           if (await status() !== "complete") throw new Pending(`Reconcile ${name}@${VERSION}: npm publication is unconfirmed`);

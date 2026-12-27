@@ -18,7 +18,25 @@ mock.method(timers, "setTimeout", async (ms: number) => {
   if (elapsed > 600_000) throw new Error("Unbounded wait");
 });
 
-globalThis.fetch = async (url) => {
+globalThis.fetch = async (url, init) => {
+  if (String(url).startsWith("https://api.github.com/")) {
+    assert.equal(init?.headers, undefined);
+    assert.equal(init?.redirect, "error");
+    const n = Number(String(url).split("/attempts/")[1].split("/")[0]);
+    assert.equal(url, `https://api.github.com/repos/${repository}/actions/runs/123/attempts/${n}/jobs?per_page=100`);
+    if (scenario === "unknown") return new Response(null, { status: 403 });
+    const skipped = scenario === "skipped-step" || (scenario === "mixed" && n === 1);
+    return Response.json({
+      total_count: scenario === "partial" ? 2 : 1,
+      jobs: [{
+        name: "release / npm", run_id: 123, run_attempt: n, head_sha: sha, status: "completed",
+        conclusion: scenario === "skipped-job" ? "skipped" : "failure",
+        steps: scenario === "skipped-job" ? [] : [
+          { name: "Publish tested npm archive", conclusion: skipped ? "skipped" : "failure" },
+        ],
+      }],
+    });
+  }
   if (scenario === "workspace") {
     const path = String(url).includes("/attestations/")
       ? "-/npm/v1/attestations/react-json-logic@2.0.0"
@@ -65,21 +83,6 @@ mock.method(childProcess, "execFileSync", (program: string, args: string[], opti
   }
   if (program === "tar") return exec(program, args, { encoding: "utf8" });
   if (program !== "gh") throw new Error(`Unexpected program ${program}`);
-  if (args[0] === "api" && args[1].includes("/attempts/")) {
-    if (scenario === "unknown") throw Error("History unavailable");
-    const n = Number(args[1].split("/attempts/")[1].split("/")[0]);
-    const skipped = scenario === "skipped-step" || (scenario === "mixed" && n === 1);
-    return JSON.stringify({
-      total_count: scenario === "partial" ? 2 : 1,
-      jobs: [{
-        name: "release / npm", run_id: 123, run_attempt: n, head_sha: sha, status: "completed",
-        conclusion: scenario === "skipped-job" ? "skipped" : "failure",
-        steps: scenario === "skipped-job" ? [] : [
-          { name: "Publish tested npm archive", conclusion: skipped ? "skipped" : "failure" },
-        ],
-      }],
-    });
-  }
   const command = args.slice(0, 2).join(" ");
   switch (command) {
     case `api repos/${repository}/commits/${sha}`:
