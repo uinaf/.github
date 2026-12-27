@@ -66,6 +66,7 @@ jobs:
     needs: package
     outputs:
       state: ${{ steps.reserve.outputs.state }}
+      attempt: ${{ steps.reserve.outputs.attempt }}
     if: needs.package.outputs.version != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -86,6 +87,8 @@ jobs:
   npm:
     needs: [package, tag]
     if: needs.tag.outputs.state == 'reserved'
+    env:
+      RESERVED_ATTEMPT: ${{ needs.tag.outputs.attempt }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment:
@@ -103,7 +106,8 @@ jobs:
           artifact-ids: ${{ needs.package.outputs.id }}
           path: payload
           merge-multiple: true
-      - run: node tools/release/publish.ts npm
+      - name: Publish tested npm archive
+        run: node tools/release/publish.ts npm
         env: *candidate
 
   inspect:
