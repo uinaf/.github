@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { load } from "js-yaml";
 import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -101,39 +102,82 @@ function payload(t: TestContext, packageName: string) {
 function finalize(t: TestContext, scenario: string, repository = repo, packageName = name, operation = "github",
   attempt = "1", reserved = "1", cwd = payload(t, packageName)) {
   writeFileSync(join(cwd, "events"), "");
-  const result = spawnSync(
-    process.execPath,
-    [
-      "--import",
-      new URL("./visibility.fixture.ts", import.meta.url).href,
-      join(import.meta.dirname, "publish.ts"),
-      operation,
-    ],
-    {
-      cwd,
-      encoding: "utf8",
-      timeout: 10000,
-      env: {
-        PATH: process.env.PATH,
-        HOME: cwd,
-        SCENARIO: scenario,
-        GITHUB_RUN_ID: "123",
-        GH_TOKEN: "fixture",
-        GITHUB_RUN_ATTEMPT: attempt,
-        RESERVED_ATTEMPT: reserved,
-        GITHUB_REPOSITORY: repository,
-        GITHUB_SHA: "a".repeat(40),
-        SIGNER_SHA: "b".repeat(40),
-        GITHUB_REF: "refs/heads/main",
-        GITHUB_OUTPUT: join(cwd, "events"),
-        PREVIOUS: "v1.0.7",
-        VERSION: "2.0.0",
-        DIGEST: digest(join(cwd, "payload/package.tgz")),
-      },
-    },
-  );
+  const env = {
+    PATH: process.env.PATH,
+    HOME: cwd,
+    SCENARIO: scenario,
+    GITHUB_RUN_ID: "123",
+    GH_TOKEN: "fixture",
+    GITHUB_RUN_ATTEMPT: attempt,
+    RESERVED_ATTEMPT: reserved,
+    GITHUB_REPOSITORY: repository,
+    GITHUB_SHA: "a".repeat(40),
+    SIGNER_SHA: "b".repeat(40),
+    GITHUB_REF: "refs/heads/main",
+    GITHUB_EVENT_NAME: "push",
+    GITHUB_OUTPUT: join(cwd, "events"),
+    PREVIOUS: "v1.0.7",
+    VERSION: "2.0.0",
+    DIGEST: digest(join(cwd, "payload/package.tgz")),
+  };
+  const result = operation === "npm" ? decideNpm(cwd, env) : spawnSync(process.execPath, [
+    "--import", new URL("./visibility.fixture.ts", import.meta.url).href,
+    join(import.meta.dirname, "publish.ts"), operation,
+  ], { cwd, encoding: "utf8", timeout: 10000, env });
   const events = readFileSync(join(cwd, "events"), "utf8").split("\n").filter(Boolean);
   return { ...result, events };
+}
+
+const npmTest = { skip: !process.env.WAX_PREVIEW && process.env.GITHUB_ACTIONS !== "true" && "Set WAX_PREVIEW" };
+
+function uploadCommand() {
+  const workflow = load(readFileSync(join(import.meta.dirname, "../.github/workflows/publish-npm.yml"), "utf8"));
+  assert(workflow && typeof workflow === "object" && "jobs" in workflow && !("env" in workflow));
+  const { jobs } = workflow;
+  assert(jobs && typeof jobs === "object" && "npm" in jobs);
+  const job = jobs.npm;
+  assert(job && typeof job === "object" && "steps" in job && "env" in job && Array.isArray(job.steps));
+  assert.deepEqual(job.env, { RESERVED_ATTEMPT: "${{ needs.tag.outputs.attempt }}" });
+  const [decision, upload] = job.steps.slice(-2);
+  assert.equal(decision.id, "decide");
+  assert.equal(decision.run, "node tools/scripts/wax.ts decide-npm");
+  assert.equal(decision.env.GH_TOKEN, "${{ github.token }}");
+  assert.deepEqual(upload, {
+    name: "Publish tested npm archive",
+    if: "steps.decide.outputs.state == 'eligible'",
+    run: "npm publish ./payload/package.tgz --ignore-scripts --access public --provenance",
+  });
+  return upload.run.split(" ").slice(1);
+}
+
+function decideNpm(cwd: string, env: NodeJS.ProcessEnv) {
+  const wax = process.env.WAX_PREVIEW;
+  assert(wax, "Missing verified Wax preview binary");
+  for (const program of ["gh", "curl", "sleep", "npm"]) {
+    const fixture = program === "gh" ? "./planner-gh.fixture.ts" : "./npm.fixture.ts";
+    copyFileSync(new URL(fixture, import.meta.url), join(cwd, program));
+    chmodSync(join(cwd, program), 0o755);
+  }
+  const output = join(cwd, "output");
+  writeFileSync(output, "existing=1\n");
+  const PATH = `${cwd}:${process.env.PATH}`;
+  const wrapper = process.env.WAX_ARCHIVE && env.SCENARIO === "transient";
+  const args = wrapper ? [join(import.meta.dirname, "../scripts/wax.ts"), "decide-npm"] : ["decide-npm"];
+  const result = spawnSync(wrapper ? process.execPath : wax, args, {
+    cwd, encoding: "utf8", timeout: 15000, env: {
+      ...env, PATH, GITHUB_OUTPUT: output, BASE: `v${env.VERSION}`, BASE_SHA: env.GITHUB_SHA,
+      WAX_ARCHIVE: process.env.WAX_ARCHIVE,
+    },
+  });
+  assert(result.stdout, result.stderr);
+  const { state } = JSON.parse(result.stdout);
+  const success = state === "eligible" || state === "complete";
+  assert.equal(result.status, success ? 0 : 1, result.stderr);
+  assert.equal(readFileSync(output, "utf8"), "existing=1\n" + (success ? `state=${state}\n` : ""));
+  if (state !== "eligible") return result;
+  return spawnSync(join(cwd, "npm"), uploadCommand(), {
+    cwd, encoding: "utf8", timeout: 10000, env: { PATH, SCENARIO: env.SCENARIO },
+  });
 }
 
 test("stop before reserving a superseded version but keep a previously reserved tag", (t) => {
@@ -149,7 +193,7 @@ test("stop before reserving a superseded version but keep a previously reserved 
   }
 });
 
-test("a lost npm reply never authorizes a second publish while the registry is stale", (t) => {
+test("a lost npm reply never authorizes a second publish while the registry is stale", npmTest, (t) => {
   const cwd = payload(t, name);
   const tag = finalize(t, "tag-new", repo, name, "tag", "1", "", cwd);
   assert.equal(tag.status, 0, tag.stderr);
@@ -174,7 +218,7 @@ test("a lost npm reply never authorizes a second publish while the registry is s
   }
 });
 
-test("only a new reservation or explicitly skipped npm writer permits a first upload on retry", (t) => {
+test("a retry needs a same-run reservation and explicitly skipped npm writers", npmTest, (t) => {
   const late = finalize(t, "tag-new", repo, name, "tag", "2");
   assert.equal(late.status, 0, late.stderr);
   assert.deepEqual(late.events, ["reserve", "attempt=2", "state=reserved"]);
@@ -185,8 +229,12 @@ test("only a new reservation or explicitly skipped npm writer permits a first up
   assert.equal(capped.status, 1);
   assert.match(capped.stderr, /npm publication is unconfirmed/);
   assert(!capped.events.includes("publish"));
+  const unowned = finalize(t, "skipped-job", repo, name, "npm", "3", "");
+  assert.equal(unowned.status, 1);
+  assert.match(unowned.stderr, /npm publication is unconfirmed/);
+  assert(!unowned.events.includes("publish"));
   for (const scenario of ["skipped-job", "skipped-step", "partial", "unknown", "mixed"]) {
-    const retry = finalize(t, scenario, repo, name, "npm", "3", scenario === "skipped-job" ? "" : "1");
+    const retry = finalize(t, scenario, repo, name, "npm", "3", "1");
     if (scenario.startsWith("skipped")) {
       assert.equal(retry.status, 0, retry.stderr);
       assert.deepEqual(retry.events, ["publish"]);
@@ -199,7 +247,7 @@ test("only a new reservation or explicitly skipped npm writer permits a first up
   }
 });
 
-test("publish the tested tarball once and reject mismatched registry bytes", (t) => {
+test("publish the tested tarball once and reject mismatched registry bytes", npmTest, (t) => {
   const fresh = finalize(t, "npm", repo, name, "npm");
   assert.equal(fresh.status, 0, fresh.stderr);
   assert.deepEqual(fresh.events, ["publish"]);
@@ -209,6 +257,18 @@ test("publish the tested tarball once and reject mismatched registry bytes", (t)
   const changed = finalize(t, "digest", repo, name, "npm");
   assert.equal(changed.status, 1);
   assert.deepEqual(changed.events, []);
+  const offline = finalize(t, "offline", repo, name, "npm");
+  assert.equal(offline.status, 1);
+  assert.match(offline.stderr, /HTTP 503/);
+  assert(offline.events.every(event => event.startsWith("wait")));
+  assert.equal(offline.events.at(-1), "wait 180000");
+  const transient = finalize(t, "transient", repo, name, "npm");
+  assert.equal(transient.status, 0, transient.stderr);
+  assert.deepEqual(transient.events, ["wait 2000", "publish"]);
+  const uncertain = finalize(t, "transient", repo, name, "npm", "2");
+  assert.equal(uncertain.status, 1);
+  assert(uncertain.events.every(event => event.startsWith("wait")));
+  assert.equal(uncertain.events.at(-1), "wait 180000");
 });
 
 test("only uinaf/react-json-logic publishes the unscoped workspace package through CI", (t) => {

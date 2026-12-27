@@ -100,7 +100,7 @@ jobs:
     env:
       RESERVED_ATTEMPT: ${{ needs.tag.outputs.attempt }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 15
     environment:
       name: release
       deployment: false
@@ -116,9 +116,12 @@ jobs:
           artifact-ids: ${{ needs.package.outputs.id }}
           path: payload
           merge-multiple: true
-      - name: Publish tested npm archive
-        run: node tools/release/publish.ts npm
+      - id: decide
+        run: node tools/scripts/wax.ts decide-npm
         env: *candidate
+      - name: Publish tested npm archive
+        if: steps.decide.outputs.state == 'eligible'
+        run: npm publish ./payload/package.tgz --ignore-scripts --access public --provenance
 
   inspect:
     needs: [package, npm]

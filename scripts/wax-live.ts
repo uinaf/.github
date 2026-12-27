@@ -63,6 +63,8 @@ try {
 
   const npm = {
     ...source,
+    GITHUB_EVENT_NAME: "push",
+    GITHUB_OUTPUT: join(cwd, "decision"),
     GITHUB_REPOSITORY: "uinaf/oxlint-config",
     GITHUB_SHA: "0f6fc2aa83cecd4b1d1a6c3ce3db5698236fd1dc",
     SIGNER_SHA: "ccaee61801d221d986b444e560c872f435d8fe83",
@@ -75,6 +77,8 @@ try {
     { signal: AbortSignal.timeout(60_000) });
   assert(response.ok, `npm archive: ${response.status}`);
   writeFileSync(archive, await response.bytes());
+  check(["decide-npm"], npm, true);
+  assert.equal(readFileSync(npm.GITHUB_OUTPUT, "utf8"), "state=complete\n");
   check(["inspect-npm"], npm, true);
   writeFileSync(archive, "changed");
   check(["inspect-npm"], npm, false);
