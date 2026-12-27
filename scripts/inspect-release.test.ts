@@ -122,7 +122,7 @@ test("checks every archive against the caller's workflow, ref and commit", () =>
     ]);
 });
 
-test("passes only fully verified bytes to the shadow inspector", () => {
+test("passes only fully verified bytes to the second inspector", () => {
   const f = fixture();
   const plans: unknown[] = [];
   const record = (plan: unknown) => plans.push(plan);

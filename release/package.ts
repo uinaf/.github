@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { accessSync, appendFileSync, constants, mkdtempSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { accessSync, appendFileSync, constants, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -18,7 +18,31 @@ function commands(name: string, bin: unknown) {
   }));
 }
 
-export async function smoke(consumer: string, name: string, exports: unknown, bin?: unknown) {
+function trial(consumer: string, name: string, targets: ReturnType<typeof commands>, version?: string) {
+  const run = (command: string, ...args: string[]) => {
+    assert(targets && Object.hasOwn(targets, command), `Missing command: ${command}`);
+    const installed = join(consumer, "node_modules/.bin", command);
+    return execFileSync(process.execPath, ["--permission", `--allow-fs-read=${consumer}`, installed, ...args], {
+      cwd: consumer, env: {}, encoding: "utf8", timeout: 10_000, killSignal: "SIGKILL", maxBuffer: 64 * 1024,
+    }).trim();
+  };
+  if (name === "@uinaf/design") assert.match(run("design-check", "--help"), /\bdesign-check\b/);
+  if (name === "@uinaf/workspace-kit") {
+    assert(version && run("workspace-kit", "--version") === version, "Unexpected workspace-kit version");
+  }
+  if (name === "@uinaf/agent-plugin-stuff") {
+    mkdirSync(join(consumer, "rules"), { recursive: true });
+    mkdirSync(join(consumer, "skills/example"), { recursive: true });
+    writeFileSync(join(consumer, "rules/example.md"), "Check the build.\n");
+    writeFileSync(join(consumer, "skills/example/SKILL.md"),
+      "---\nname: example\ndescription: Check the build when asked to verify a release.\n---\nRun the build.\n");
+    assert.match(run("plugincheck"), /\b1 skill.*\b1 rule/);
+    assert.match(run("rulecheck"), /\b1 rule/);
+    assert.match(run("skillcheck", "lint"), /\b1 package/);
+  }
+}
+
+export async function smoke(consumer: string, name: string, exports: unknown, bin?: unknown, version?: string) {
   const targets = commands(name, bin);
   if (targets) {
     const root = realpathSync(join(consumer, "node_modules", name));
@@ -30,8 +54,9 @@ export async function smoke(consumer: string, name: string, exports: unknown, bi
       accessSync(installed, constants.X_OK);
       execFileSync(process.execPath, ["--check", target]);
     }
-    if (exports === undefined) return;
   }
+  trial(realpathSync(consumer), name, targets, version);
+  if (targets && exports === undefined) return;
   assert(typeof exports === "string" || (exports && typeof exports === "object" && !Array.isArray(exports)));
   const keys = Object.keys(exports).filter((key) => key.startsWith("."));
   const parent = pathToFileURL(join(consumer, "index.mjs"));
@@ -87,7 +112,7 @@ if (import.meta.main) {
       ["install", "--ignore-scripts", "--no-fund", "--no-audit", archive, ...peers],
       { cwd: consumer, stdio: "inherit" },
     );
-    await smoke(consumer, name, manifest.exports, manifest.bin);
+    await smoke(consumer, name, manifest.exports, manifest.bin, result.version);
     writeFileSync("notes.md", result.notes);
     appendFileSync(
       process.env.GITHUB_OUTPUT,

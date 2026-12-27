@@ -31,6 +31,7 @@ const candidate = { PREVIOUS: "v1.0.0", VERSION: "1.0.1", DIGEST: "ab".repeat(64
 function finalize(t: TestContext, scenario: string, repository = repo, packageName = name, operation = "github") {
   const cwd = scratch(t);
   mkdirSync(join(cwd, "payload"));
+  writeFileSync(join(cwd, "payload/notes.md"), "## Changes\n\nReleased ✓\n");
   mkdirSync(join(cwd, "package"));
   writeFileSync(
     join(cwd, "package/package.json"),
@@ -165,8 +166,19 @@ test("an already complete release needs no writes or waits", (t) => {
   assert.deepEqual(result.events, ["verify"]);
 });
 
+for (const scenario of ["notes", "notes-retry", "notes-delayed"]) {
+  test(`reject a missing final newline in GitHub notes (${scenario})`, (t) => {
+    const result = finalize(t, scenario);
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, /Release notes changed/);
+    assert.deepEqual(result.events, scenario === "notes-retry" ? [] :
+      scenario === "notes-delayed" ? ["create", "verify", "wait 2000"] : ["create"]);
+  });
+}
+
 for (const [scenario, message] of Object.entries({
   digest: "Archive mismatch",
+  mutable: "Release is mutable",
   signer: "Wrong signer",
   signature: "Invalid release signature",
 })) {
@@ -381,6 +393,44 @@ test("require nonempty CSS and an installed executable for each command", async 
   writeFileSync(join(root, "../cli.mjs"), "export {};", { mode: 0o755 });
   await assert.rejects(smoke(dir, name, undefined, { tool: "../cli.mjs" }), /outside the package/);
   await assert.rejects(smoke(dir, name, undefined, { ...bin, missing: "other.mjs" }));
+});
+
+test("only known package commands run, offline, with the stamped version and real lint inputs", async (t) => {
+  const dir = scratch(t);
+  const modules = join(dir, "node_modules");
+  mkdirSync(join(modules, ".bin"), { recursive: true });
+  function cli(pkg: string, command: string, code: string) {
+    const root = join(modules, pkg);
+    mkdirSync(root, { recursive: true });
+    const path = join(root, `${command}.mjs`);
+    writeFileSync(path, `#!/usr/bin/env node
+      import assert from "node:assert/strict";
+      import {readFileSync} from "node:fs";
+      assert.equal(process.permission.has("net"), false);
+      assert.equal(process.env.GH_TOKEN, undefined);
+      ${code}`, { mode: 0o755 });
+    symlinkSync(`../${pkg}/${command}.mjs`, join(modules, ".bin", command));
+    return { [command]: `${command}.mjs` };
+  }
+  const workspace = "@uinaf/workspace-kit";
+  const bin = cli(workspace, "workspace-kit", `assert.deepEqual(process.argv.slice(2), ["--version"]); console.log("1.2.3");`);
+  await assert.rejects(smoke(dir, workspace, undefined, bin, "1.2.4"), /Unexpected workspace-kit version/);
+  await smoke(dir, workspace, undefined, bin, "1.2.3");
+  const design = "@uinaf/design";
+  const help = cli(design, "design-check", `assert.deepEqual(process.argv.slice(2), ["--help"]); console.log("design-check");`);
+  const other = cli(design, "other", "process.exit(1);");
+  await smoke(dir, design, undefined, { ...help, ...other });
+  await assert.rejects(smoke(dir, design, undefined, other), /design-check/);
+  const agent = "@uinaf/agent-plugin-stuff";
+  const lint = {
+    ...cli(agent, "plugincheck", `assert.equal(process.argv.length, 2); console.log("1 skill(s), 1 rule(s)");`),
+    ...cli(agent, "rulecheck", `assert(readFileSync("rules/example.md", "utf8").trim()); console.log("1 rule(s)");`),
+    ...cli(agent, "skillcheck", `assert.deepEqual(process.argv.slice(2), ["lint"]);
+      assert.match(readFileSync("skills/example/SKILL.md", "utf8"), /name: example/); console.log("1 package(s)");`),
+  };
+  await smoke(dir, agent, undefined, lint);
+  writeFileSync(join(modules, agent, "skillcheck.mjs"), 'console.log("0 package(s)");');
+  await assert.rejects(smoke(dir, agent, undefined, lint), /package/);
 });
 
 test("bind npm provenance to the caller workflow, commit and archive", () => {

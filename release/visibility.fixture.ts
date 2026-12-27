@@ -8,7 +8,7 @@ import timers from "node:timers/promises";
 const { GITHUB_SHA: sha, DIGEST: hash, SCENARIO: scenario } = process.env;
 const repository = process.env.GITHUB_REPOSITORY;
 let elapsed = 0;
-let created = scenario === "complete";
+let created = scenario === "complete" || scenario === "notes-retry";
 let verified = false;
 const log = (event: string) => appendFileSync("events", `${event}\n`);
 
@@ -77,9 +77,15 @@ mock.method(childProcess, "execFileSync", (program: string, args: string[], opti
       return "";
     case `api repos/${repository}/commits/tags/v2.0.0`:
       return sha;
-    case `api repos/${repository}/releases/latest`:
-      if (created && scenario === "latest" && elapsed === 0) return "v1.0.7";
-      return created ? "v2.0.0" : "v1.0.7";
+    case `api repos/${repository}/releases/latest`: {
+      const changed = scenario === "notes" || scenario === "notes-retry" || (scenario === "notes-delayed" && verified);
+      const body = "## Changes\n\nReleased ✓\n";
+      return JSON.stringify({
+        immutable: scenario !== "mutable",
+        tag_name: created && (scenario !== "latest" || elapsed > 0) ? "v2.0.0" : "v1.0.7",
+        body: changed ? body.trimEnd() : body,
+      });
+    }
     case "attestation verify": {
       if (scenario === "signer") throw new Error("Wrong signer");
       const workflow = {
@@ -105,7 +111,7 @@ mock.method(childProcess, "execFileSync", (program: string, args: string[], opti
           status: 1,
           stderr: "failed to verify attestations for tag v2.0.0: invalid signature",
         });
-      if (scenario === "missing" || (!verified && scenario === "github")) {
+      if (scenario === "missing" || (!verified && (scenario === "github" || scenario === "notes-delayed"))) {
         verified = true;
         const stderr =
           scenario === "missing"

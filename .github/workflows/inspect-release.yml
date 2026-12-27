@@ -3,6 +3,10 @@ name: Inspect release
 on:
   workflow_call:
     inputs:
+      require-bloodletter:
+        description: Fail inspection unless Bloodletter confirms the same release plan
+        type: boolean
+        default: false
       tag:
         required: true
         type: string
@@ -43,11 +47,11 @@ jobs:
         run: node scripts/inspect-release.ts
       - name: Compare with bloodletter
         id: compare
-        continue-on-error: true
         timeout-minutes: 6
+        continue-on-error: ${{ !inputs.require-bloodletter }}
         env:
           GH_TOKEN: ${{ github.token }}
           VERIFIED_PLAN: ${{ steps.inspect.outputs.plan }}
         run: node scripts/bloodletter.ts
-      - if: steps.compare.outcome == 'failure'
+      - if: steps.compare.outcome == 'failure' && !inputs.require-bloodletter
         run: echo "::warning::Bloodletter could not confirm the release. Check the comparison log."
