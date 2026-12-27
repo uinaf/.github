@@ -81,7 +81,7 @@ runs:
           macOS-X64 jdx/arbitre@v3.1.0 'arbitre_{version}_darwin_amd64.tar.gz' sha256:577a2c74be1db0b5051e024729a4c13ed2502eeb9cd6c3e703c5f6d57ba8cfcc)"
         pyflakes="$RUNNER_TEMP/pyflakes"
         git init -q "$pyflakes"
-        git -C "$pyflakes" fetch -q --depth 1 https://github.com/PyCQA/pyflakes 59ec4593efd4c69ce00fdb13c40fcf5f3212ab10 # 3.4.0
+        git -C "$pyflakes" fetch -q --depth 1 https://github.com/PyCQA/pyflakes 5324946c5d8602697f5df6d98ad162920b3e5d61 # 4.1.0
         git -C "$pyflakes" checkout -q FETCH_HEAD
         printf '#!/bin/sh\nPYTHONPATH="%s" exec python3 -m pyflakes "$@"\n' "$pyflakes" > "$RUNNER_TEMP/pyflakes.sh"
         chmod +x "$RUNNER_TEMP/pyflakes.sh"
