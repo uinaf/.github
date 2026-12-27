@@ -132,13 +132,25 @@ test("smoke requires the audited cask bytes even when unrelated files change", (
   mkdirSync(join(root, "Casks"));
   const path = join(root, file);
   writeFileSync(path, bytes);
+  const git = (...args: string[]) => execFileSync("git", ["-C", root, ...args], { encoding: "utf8" }).trim();
+  git("init", "-q");
+  function commit(name: string) {
+    git("add", name);
+    git("-c", "user.name=Fixture", "-c", "user.email=test@example.org", "-c", "commit.gpgsign=false", "commit", "-qm", "fixture");
+    return git("rev-parse", "HEAD");
+  }
+  const audited = commit(file);
   writeFileSync(join(root, "other.rb"), bytes);
-  verifyTap(root, bytes);
+  commit("other.rb");
+  verifyTap(root, bytes, audited);
+  assert.equal(git("rev-parse", "HEAD"), audited);
+  assert.throws(() => verifyTap(root, bytes, "main"), assert.AssertionError);
   writeFileSync(path, bytes.toString().trimEnd());
-  assert.throws(() => verifyTap(root, bytes), /Cask changed/);
+  assert.throws(() => verifyTap(root, bytes, audited), /Cask changed/);
   rmSync(path);
+  writeFileSync(join(root, "other.rb"), bytes);
   symlinkSync("../other.rb", path);
-  assert.throws(() => verifyTap(root, bytes), assert.AssertionError);
+  assert.throws(() => verifyTap(root, bytes, audited), assert.AssertionError);
 });
 
 test("audit and stage require the same base and exact proposal", (t) => {

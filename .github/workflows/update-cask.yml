@@ -90,6 +90,8 @@ jobs:
   write:
     needs: [prepare, audit]
     if: needs.prepare.outputs.state == 'changed'
+    outputs:
+      oid: ${{ steps.commit.outputs.pushed-oid }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     environment:
@@ -147,6 +149,7 @@ jobs:
       - run: brew tap uinaf/tap
       - run: node scripts/cask.ts smoke
         env:
+          TAP_OID: ${{ needs.prepare.outputs.state == 'current' && needs.prepare.outputs.base || needs.write.outputs.oid }}
           BASE: ${{ needs.prepare.outputs.base }}
           PROPOSAL: ${{ needs.prepare.outputs.proposal }}
       - run: brew trust --cask uinaf/tap/slopwake

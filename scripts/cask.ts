@@ -95,9 +95,15 @@ function checkFile(root: string) {
   assert(lstatSync(join(root, "Casks")).isDirectory() && lstatSync(join(root, file)).isFile());
 }
 
-export function verifyTap(root: string, bytes: Buffer) {
+export function verifyTap(root: string, bytes: Buffer, expected: string) {
+  assert(oid.test(expected));
+  const git = tapGit(root);
   checkFile(root);
   assert(readFileSync(join(root, file)).equals(bytes), "Cask changed since audit");
+  git("switch", "--detach", expected);
+  assert.equal(git("rev-parse", "HEAD").toString().trimEnd(), expected);
+  checkFile(root);
+  assert(readFileSync(join(root, file)).equals(bytes), "Unexpected cask at audited commit");
 }
 
 export function apply(root: string, base: string, bytes: Buffer, stage: boolean, git = tapGit(root)) {
@@ -138,7 +144,8 @@ if (import.meta.main) {
     assert.equal(bytes.toString("base64"), PROPOSAL);
     if (mode === "audit") apply(run("brew", "--repository", "uinaf/tap"), BASE, bytes, false);
     else if (mode === "smoke") {
-      verifyTap(run("brew", "--repository", "uinaf/tap"), bytes);
+      assert(TAP_OID);
+      verifyTap(run("brew", "--repository", "uinaf/tap"), bytes, TAP_OID);
     } else if (mode === "stage") {
       assert(isLatest(`v${VERSION}`), "Release is no longer latest");
       apply(tap, BASE, bytes, true);

@@ -47,6 +47,7 @@ jobs:
         run: node scripts/inspect-release.ts
       - name: Compare with bloodletter
         id: compare
+        timeout-minutes: 6
         continue-on-error: ${{ !inputs.require-bloodletter }}
         env:
           GH_TOKEN: ${{ github.token }}
