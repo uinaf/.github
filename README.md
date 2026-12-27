@@ -55,6 +55,11 @@ with `contents: read`. Skip builds when its `version` output is empty. Otherwise
 keep the `notes-id` output for publication. Before 1.0, a
 breaking change increments the minor version.
 
+Wax plans CLI and npm releases from the full history and the latest immutable
+release. Keep `origin/main` and all tags available. The release tests compare
+Wax with [semantic-release](release/planner.fixture.ts). Set `WAX_PREVIEW` to
+the absolute path of the Wax executable to run that comparison locally.
+
 Call [publish-cli.yml](.github/workflows/publish-cli.yml) from a `publish` job
 in `.github/workflows/release.yml` on pushes to `main`. Serialize release runs.
 Build and test without write access. Attest the tested archives in a separate job

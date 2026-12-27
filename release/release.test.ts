@@ -1,21 +1,29 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { smoke } from "./package.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { plan as sharedPlan } from "./plan.ts";
+import { plan as sharedPlan } from "./planner.fixture.ts";
 import { checkStatement, digest, packageTarget, publication, target, verifyArchive } from "./publish.ts";
 
 test("only the workflow planner accepts uinaf/.github", (t) => {
   const env = process.env;
   t.after(() => { process.env = env; });
   process.env = { GITHUB_REF: "refs/heads/main", GITHUB_REPOSITORY: "uinaf/.github", GITHUB_SHA: "a".repeat(40) };
-  assert.equal(target("cli").repository, "uinaf/.github");
   assert.throws(() => target());
-  process.env.GITHUB_REPOSITORY = "another/.github";
-  assert.throws(() => target("cli"));
+  process.env = env;
+  if (env.GITHUB_ACTIONS !== "true" && !env.WAX_PREVIEW) return;
+  const dir = scratch(t);
+  const { git, commit } = history(dir);
+  commit("chore: baseline");
+  git("tag", "v1.0.0");
+  const head = commit("fix: workflow");
+  assert.equal(nativePlan([dir, "uinaf/.github", "v1.0.0", head, "cli"]).state, "planned");
+  assert.equal(nativePlan([dir, "uinaf/.github", "v1.0.0", head]).state, "usage");
+  assert.equal(nativePlan([dir, "another/.github", "v1.0.0", head, "cli"]).state, "usage");
 });
 
 function scratch(t: TestContext) {
@@ -28,23 +36,52 @@ const repo = "example/library";
 const name = "@example/library";
 const candidate = { PREVIOUS: "v1.0.0", VERSION: "1.0.1", DIGEST: "ab".repeat(64) };
 
-async function plan(...args: Parameters<typeof sharedPlan>) {
-  const result = await sharedPlan(...args);
-  const [cwd, repository, tag, head, policy = "semver"] = args;
+function nativePlan(args: Parameters<typeof sharedPlan>, fault = "", wrapper = false) {
+  const [dir, repository, tag, head, policy = "semver", attempt = "1"] = args;
   const wax = process.env.WAX_PREVIEW;
-  if (process.env.GITHUB_ACTIONS === "true") assert(wax, "Missing verified Wax preview binary");
-  if (!wax) return result;
-  const fields = execFileSync("git", ["log", "-z", "--format=%H%x00%B", `${tag}..${head}`], {
-    cwd, encoding: "utf8",
-  }).split("\0");
-  const commits = [];
-  for (let i = 0; i < fields.length - 1; i += 2) commits.push({ hash: fields[i], message: fields[i + 1].trim() });
-  const preset = ["uinaf/design", "uinaf/workspace-kit", "uinaf/agent-plugin-stuff"].includes(repository)
-    ? "angular" : "conventionalcommits";
-  const date = result?.notes.match(/\((\d{4}-\d\d-\d\d)\)/)?.[1] ?? "2000-01-01";
-  const actual = execFileSync(wax, ["plan-notes", preset, repository === "uinaf/slopwake" ? "app" : policy,
-    tag, repository, date], { input: JSON.stringify(commits), encoding: "utf8", timeout: 5000 });
-  assert.deepEqual(JSON.parse(actual), result ? { state: "planned", ...result } : { state: "skip" });
+  assert(wax, "Missing verified Wax preview binary");
+  const cwd = mkdtempSync(join(dir, "planner-"));
+  const gh = join(cwd, "gh");
+  copyFileSync(new URL("./planner-gh.fixture.ts", import.meta.url), gh);
+  chmodSync(gh, 0o755);
+  const base = execFileSync("git", ["rev-parse", `${tag}^{commit}`], { cwd: dir, encoding: "utf8" }).trim();
+  const output = join(cwd, "output");
+  writeFileSync(output, "existing=1\n");
+  const kind = policy === "cli" ? "cli" : "npm";
+  if (wrapper) symlinkSync(dir, join(cwd, "project"), "dir");
+  const command = wrapper ? [join(import.meta.dirname, "../scripts/wax.ts"), "plan", kind] : ["plan", kind, dir];
+  const result = spawnSync(wrapper ? process.execPath : wax, command, {
+    cwd, encoding: "utf8", timeout: 10000, env: {
+      PATH: `${cwd}:${process.env.PATH}`, HOME: cwd, GITHUB_REF: "refs/heads/main", GITHUB_EVENT_NAME: "push",
+      GITHUB_REPOSITORY: repository, GITHUB_SHA: head, GITHUB_RUN_ATTEMPT: attempt, GITHUB_OUTPUT: output,
+      BASE: tag, BASE_SHA: base, FAULT: fault,
+      WAX_ARCHIVE: process.env.WAX_ARCHIVE,
+    },
+  });
+  const notes = join(cwd, "notes.md");
+  assert(result.stdout, result.stderr);
+  const parsed = JSON.parse(result.stdout);
+  if (parsed.state === "planned") {
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(readFileSync(join(cwd, "verified"), "utf8"), tag);
+    const hash = createHash("sha256").update(readFileSync(notes)).digest("hex");
+    assert.equal(readFileSync(output, "utf8"), `existing=1\nprevious=${tag}\nversion=${parsed.version}\nnotes_digest=sha256:${hash}\n`);
+    return { ...parsed, notes: readFileSync(notes, "utf8") };
+  }
+  assert.equal(result.status, parsed.state === "skip" ? 0 : 1, result.stderr);
+  assert(!existsSync(notes));
+  assert.equal(readFileSync(output, "utf8"), "existing=1\n");
+  return parsed;
+}
+
+async function plan(...args: Parameters<typeof sharedPlan>) {
+  if (!process.env.WAX_PREVIEW && process.env.GITHUB_ACTIONS !== "true") return sharedPlan(...args);
+  const actual = nativePlan(args);
+  const result = await sharedPlan(...args).catch((error) => {
+    assert.equal(actual.state, "reconcile");
+    throw error;
+  });
+  assert.deepEqual(actual, result ? { state: "planned", ...result } : { state: "skip" });
   return result;
 }
 
@@ -314,15 +351,23 @@ test("build the unscoped workspace and install its versioned archive offline", (
     writeFileSync("entry.mjs", "#!/usr/bin/env node\\nif (process.env.GH_TOKEN) throw Error('Import inherited the planning token');\\nexport default true;", {mode: 0o755});`);
   writeFileSync(join(root, "check.mjs"), `import "./entry.mjs";`);
   const output = join(cwd, "result");
-  execFileSync(process.execPath, [
+  const notes = "## 1.0.1\n";
+  writeFileSync(join(cwd, "notes.md"), notes);
+  const pack = () => execFileSync(process.execPath, [
     "--experimental-import-meta-resolve", "--import", new URL("./visibility.fixture.ts", import.meta.url).href,
     join(import.meta.dirname, "package.ts"),
-  ], { cwd, timeout: 30000, env: {
+  ], { cwd, timeout: 30000, stdio: "pipe", env: {
     PATH: process.env.PATH, HOME: cwd, TMPDIR: cwd, SCENARIO: "pack", GH_TOKEN: "planning-fixture",
+    PREVIOUS: "v1.0.0", VERSION: "1.0.1", NOTES_DIGEST: `sha256:${createHash("sha256").update(notes).digest("hex")}`,
     GITHUB_REPOSITORY: "uinaf/react-json-logic", GITHUB_SHA: sha, GITHUB_REF: "refs/heads/main", GITHUB_OUTPUT: output,
   } });
+  pack();
   assert.equal(readFileSync(join(cwd, "events"), "utf8"), "run prepublishOnly\nrun prepack\npack --ignore-scripts\n");
-  assert.equal(readFileSync(output, "utf8"), `previous=v1.0.0\nversion=1.0.1\ndigest=${digest(join(cwd, "package.tgz"))}\n`);
+  assert.equal(readFileSync(output, "utf8"), `digest=${digest(join(cwd, "package.tgz"))}\n`);
+  rmSync(output);
+  writeFileSync(join(cwd, "notes.md"), "changed");
+  assert.throws(pack, /Release notes changed during packaging/);
+  assert(!existsSync(output));
 });
 
 test("both presets list repeated issue references once per action", async (t) => {
@@ -363,6 +408,80 @@ test("both presets distinguish Git's Reapply from a nested Revert", async (t) =>
     assert.equal(minor?.version, "1.1.0");
     assert.match(minor.notes, /add switch/);
   }
+});
+
+test("the production wrapper plans, skips and stops on a mutable release", {
+  skip: !process.env.WAX_ARCHIVE && !process.env.RUNNER_TEMP,
+}, (t) => {
+  assert(process.env.WAX_ARCHIVE);
+  const dir = scratch(t);
+  const { git, commit } = history(dir);
+  const base = commit("chore: baseline");
+  git("tag", "v1.0.0");
+  commit("fix: restore");
+  const head = commit("feat!: replace API");
+  for (const [repo, policy, version] of [
+    ["uinaf/.github", "cli", "2.0.0"],
+    ["uinaf/design", "semver", "1.0.1"],
+  ] as const) {
+    const run = (sha: string, fault = "") => nativePlan([dir, repo, "v1.0.0", sha, policy], fault, true);
+    assert.equal(run(base).state, "skip");
+    assert.equal(run(head, "mutable").state, "reconcile");
+    assert.equal(run(head).version, version);
+  }
+});
+
+test("a dashed subject does not block the next fix", async (t) => {
+  const dir = scratch(t);
+  const { git, commit } = history(dir);
+  commit("chore: baseline");
+  git("tag", "v1.0.0");
+  commit("-wip-");
+  const head = commit("fix: restore");
+  for (const repository of ["uinaf/design", "uinaf/react-json-logic"]) {
+    assert.equal((await plan(dir, repository, "v1.0.0", head))?.version, "1.0.1");
+  }
+});
+
+test("both presets handle breaking scopes, trailers, Markdown and Git metadata", async (t) => {
+  for (const message of [
+    "fix(api)!: replace foo(): use bar",
+    "fix: change API\n\n* BREAKING CHANGE: remove endpoint",
+    "fix: change API\n\nBREAKING CHANGE: removed\n\nCo-authored-by: X <x@example.org>\nCloses #4",
+    "fix: see https://example.org/a#1 and `#2` and [#3](https://test.com/#4) then #5",
+    "fix: change\n\ngpg: Signature made today",
+    "fix: change\n\n-tag-\nmetadata",
+    "fix: restore\n\n- see docs -\nBREAKING CHANGE: remove old API",
+    "fix: restore\n\nBREAKING CHANGE: config key renamed\nExample: see the migration guide\nmore migration steps",
+    "fix: restore\n\nBREAKING CHANGE: config key renamed\n  Example: see the migration guide\nmore migration steps",
+  ]) {
+    const dir = scratch(t);
+    const { git, commit } = history(dir);
+    commit("chore: baseline");
+    git("tag", "v1.0.0");
+    const head = commit(message);
+    for (const repository of ["uinaf/design", "uinaf/react-json-logic"]) {
+      const result = await plan(dir, repository, "v1.0.0", head);
+      assert(result && !result.notes.includes("x@example.org"));
+    }
+  }
+});
+
+test("native planning refuses missing proof and divergent history", (t) => {
+  if (!process.env.WAX_PREVIEW && process.env.GITHUB_ACTIONS !== "true") return t.skip("Set WAX_PREVIEW");
+  const dir = scratch(t);
+  const { git, commit } = history(dir);
+  const root = commit("chore: root");
+  commit("fix: baseline");
+  git("tag", "v1.0.0");
+  const head = commit("fix: candidate");
+  for (const fault of ["mutable", "wrong-tag", "unsigned"]) {
+    assert.equal(nativePlan([dir, repo, "v1.0.0", head], fault).state, fault === "unsigned" ? "unresolved" : "reconcile");
+  }
+  git("checkout", "-qb", "side", root);
+  const side = commit("fix: diverged");
+  assert.equal(nativePlan([dir, repo, "v1.0.0", side]).state, "reconcile");
+  assert.equal(nativePlan([dir, repo, "v1.0.0", head]).state, "reconcile");
 });
 
 test("plan from protected history even when main advances", async (t) => {
@@ -445,9 +564,13 @@ test("only publish missing versions from the expected baseline", () => {
 
 test("writers load without installed dependencies", (t) => {
   const dir = scratch(t);
-  const script = new URL("./publish.ts", import.meta.url);
-  copyFileSync(script, join(dir, "publish.ts"));
-  execFileSync(process.execPath, ["--input-type=module", "-e", "await import('./publish.ts')"], { cwd: dir });
+  for (const file of ["publish.ts", "package.ts", "../scripts/wax.ts"]) {
+    const script = new URL(file, import.meta.url);
+    const name = file.split("/").at(-1);
+    assert(name);
+    copyFileSync(script, join(dir, name));
+    execFileSync(process.execPath, ["--input-type=module", "-e", `await import('./${name}')`], { cwd: dir });
+  }
 });
 
 test("check the tested bytes, package identity and registry before publishing", (t) => {

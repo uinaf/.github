@@ -22,16 +22,15 @@ export function packageTarget(repository: string) {
   return { name: `@${repository.toLowerCase()}`, directory: ".", workflow: ".github/workflows/release.yml" };
 }
 
-export function target(policy: "npm" | "cli" = "npm") {
+export function target() {
   const { GITHUB_REPOSITORY: repository, GITHUB_SHA: sha } = process.env;
   assert.equal(process.env.GITHUB_REF, "refs/heads/main");
-  assert(repository && (/^[\w-]+\/[\w-][\w.-]*$/.test(repository) ||
-    (policy === "cli" && repository === "uinaf/.github")));
+  assert(repository && /^[\w-]+\/[\w-][\w.-]*$/.test(repository));
   assert(sha && commit.test(sha));
   return { repository, sha, ...packageTarget(repository) };
 }
 
-function stable(version: string) {
+export function stable(version: string) {
   assert.match(version, /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/);
   const parts = version.split(".").map(Number);
   assert(parts.every(Number.isSafeInteger), "Unsafe version component");

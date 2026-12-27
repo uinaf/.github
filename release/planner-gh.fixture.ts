@@ -1,0 +1,28 @@
+#!/usr/bin/env node
+import assert from "node:assert/strict";
+import { copyFileSync, writeFileSync } from "node:fs";
+
+const { GITHUB_REPOSITORY: repo, BASE: tag, BASE_SHA: sha, FAULT: fault } = process.env;
+const args = process.argv.slice(2);
+if (args[0] === "release" && args[1] === "download") {
+  assert(process.env.WAX_ARCHIVE);
+  assert.equal(args[4], "uinaf/wax");
+  assert.match(args[6], /^wax-\d+\.\d+\.\d+-linux-x64\.tar\.gz$/);
+  copyFileSync(process.env.WAX_ARCHIVE, args[6]);
+} else if (args[1] === "verify-asset" || args[0] === "attestation") {
+  assert(args.includes("uinaf/wax"));
+} else if (args[0] === "release") {
+  assert.deepEqual(args, ["release", "verify", tag, "-R", repo]);
+  if (fault === "unsigned") process.exit(1);
+  assert(tag);
+  writeFileSync("verified", tag);
+} else {
+  const path = args.at(-1);
+  assert.deepEqual(args, ["api", "--hostname", "github.com", "--method", "GET", path]);
+  if (path === `repos/${repo}/releases/latest`) {
+    console.log(JSON.stringify({ tag_name: tag, immutable: fault !== "mutable", draft: false, prerelease: false }));
+  } else {
+    assert.equal(path, `repos/${repo}/commits/tags/${tag}`);
+    console.log(JSON.stringify({ sha: fault === "wrong-tag" ? "a".repeat(40) : sha }));
+  }
+}

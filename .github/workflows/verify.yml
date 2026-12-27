@@ -74,4 +74,5 @@ jobs:
         run: npm test --prefix release
         env:
           WAX_PREVIEW: ${{ runner.temp }}/wax-preview
+          WAX_ARCHIVE: ${{ runner.temp }}/wax-preview.tar.gz
       - uses: ./.github/actions/scan # zizmor: ignore[self-repository]
