@@ -136,6 +136,7 @@ test("only a new reservation or explicitly skipped npm writer permits a first up
     } else {
       assert.equal(retry.status, 1);
       assert.match(retry.stderr, /npm publication is unconfirmed/);
+      if (scenario === "unknown") assert.match(retry.stderr, /Job history for attempt 1: HTTP 403/);
       assert(!retry.events.includes("publish"));
     }
   }

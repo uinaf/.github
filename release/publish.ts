@@ -201,7 +201,8 @@ async function mayPublish(repository: string, sha: string) {
       const response = await fetch(`https://api.github.com/${path}`, {
         redirect: "error", signal: AbortSignal.timeout(5000),
       });
-      if (!response.ok || !skippedPublisher(await response.json(), run, n, sha)) return false;
+      if (!response.ok) throw new Error(`Job history for attempt ${n}: HTTP ${response.status}`);
+      if (!skippedPublisher(await response.json(), run, n, sha)) return false;
     }
     return true;
   } catch (error) {
