@@ -245,6 +245,33 @@ test("build the unscoped workspace and install its versioned archive offline", (
   assert.equal(readFileSync(output, "utf8"), `previous=v1.0.0\nversion=1.0.1\ndigest=${digest(join(cwd, "package.tgz"))}\n`);
 });
 
+test("both presets distinguish Git's Reapply from a nested Revert", async (t) => {
+  const dir = scratch(t);
+  const { git, commit } = history(dir);
+  commit("chore: baseline");
+  git("tag", "v1.0.0");
+  const feature = commit("feat: add switch");
+  const revert = commit(`Revert "feat: add switch"\n\nThis reverts commit ${feature}.`);
+  const reapply = commit(`Reapply "feat: add switch"\n\nThis reverts commit ${revert}.`);
+  const fix = commit("fix: correct path");
+  for (const repository of ["uinaf/design", "uinaf/react-json-logic"]) {
+    const next = (head: string) => plan(dir, repository, "v1.0.0", head);
+    assert.equal(await next(revert), undefined);
+    assert.equal(await next(reapply), undefined);
+    const patch = await next(fix);
+    assert.equal(patch?.version, "1.0.1");
+    assert.match(patch.notes, /correct path/);
+    assert.doesNotMatch(patch.notes, /add switch/);
+  }
+  git("switch", "-q", "-c", "nested", revert);
+  const restore = commit(`Revert "Revert "feat: add switch""\n\nThis reverts commit ${revert}.`);
+  for (const repository of ["uinaf/design", "uinaf/react-json-logic"]) {
+    const minor = await plan(dir, repository, "v1.0.0", restore);
+    assert.equal(minor?.version, "1.1.0");
+    assert.match(minor.notes, /add switch/);
+  }
+});
+
 test("plan from protected history even when main advances", async (t) => {
   const dir = scratch(t);
   const { git, commit } = history(dir);
