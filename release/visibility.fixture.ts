@@ -60,8 +60,6 @@ globalThis.fetch = async (url, init) => {
 const exec = childProcess.execFileSync;
 mock.method(childProcess, "execFileSync", (program: string, args: string[], options: childProcess.ExecFileSyncOptions) => {
   if (scenario === "pack") {
-    if (program === "gh" && args[0] === "api") return "v1.0.0";
-    if (program === "gh" && args[0] === "release" && args[1] === "verify") return "";
     if (program === "pnpm") {
       assert.equal(options.cwd, "project/packages/react-json-logic");
       log(args.slice(0, 2).join(" "));

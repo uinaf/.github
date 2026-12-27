@@ -18,8 +18,8 @@ jobs:
     permissions:
       contents: read
     outputs:
-      version: ${{ steps.pack.outputs.version }}
-      previous: ${{ steps.pack.outputs.previous }}
+      version: ${{ steps.plan.outputs.version }}
+      previous: ${{ steps.plan.outputs.previous }}
       digest: ${{ steps.pack.outputs.digest }}
       id: ${{ steps.upload.outputs.artifact-id }}
     steps:
@@ -29,31 +29,41 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           path: tools
-          sparse-checkout: release
+          sparse-checkout: |
+            release
+            scripts
           persist-credentials: false
       - &node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "26.15.1"
           package-manager-cache: false
-      - run: npm ci --prefix tools/release --ignore-scripts --omit=dev
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: project
           persist-credentials: false
           fetch-depth: 0
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - id: plan
+        run: node tools/scripts/wax.ts plan npm
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - if: steps.plan.outputs.version != ''
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: project/package.json
           standalone: true
-      - run: pnpm install --frozen-lockfile
+      - if: steps.plan.outputs.version != ''
+        run: pnpm install --frozen-lockfile
         working-directory: project
       - id: pack
+        if: steps.plan.outputs.version != ''
         run: node --experimental-import-meta-resolve tools/release/package.ts
         env:
-          GH_TOKEN: ${{ github.token }}
+          PREVIOUS: ${{ steps.plan.outputs.previous }}
+          VERSION: ${{ steps.plan.outputs.version }}
+          NOTES_DIGEST: ${{ steps.plan.outputs.notes_digest }}
       - id: upload
-        if: steps.pack.outputs.version != ''
+        if: steps.plan.outputs.version != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-${{ github.run_attempt }}

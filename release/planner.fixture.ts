@@ -6,14 +6,6 @@ import semver from "semver";
 const angular = new Set(["uinaf/design", "uinaf/workspace-kit", "uinaf/agent-plugin-stuff"]);
 const stable = /^v\d+\.\d+\.\d+$/;
 
-export function latest(repository: string) {
-  return execFileSync(
-    "gh",
-    ["api", `repos/${repository}/releases/latest`, "--jq", "select(.immutable).tag_name"],
-    { encoding: "utf8", timeout: 30_000 },
-  ).trim();
-}
-
 export async function plan(
   directory: string,
   repository: string,

@@ -4,8 +4,8 @@ import { pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
-import { latest, plan } from "./plan.ts";
-import { digest, target, verifyArchive } from "./publish.ts";
+import { createHash } from "node:crypto";
+import { digest, stable, target, verifyArchive } from "./publish.ts";
 
 function commands(name: string, bin: unknown) {
   if (bin === undefined) return;
@@ -69,12 +69,12 @@ export async function smoke(consumer: string, name: string, exports: unknown, bi
   }
 }
 
-if (import.meta.main) {
-  const { repository, sha, name, directory } = target();
-  const previous = latest(repository);
-  const result = await plan("project", repository, previous, sha, "semver", process.env.GITHUB_RUN_ATTEMPT);
-  if (result) {
-    execFileSync("gh", ["release", "verify", previous, "-R", repository], { stdio: "inherit" });
+async function pack() {
+    const { name, directory } = target();
+    const { PREVIOUS, VERSION, NOTES_DIGEST } = process.env;
+    assert(PREVIOUS && PREVIOUS.startsWith("v") && VERSION && NOTES_DIGEST);
+    stable(PREVIOUS.slice(1));
+    stable(VERSION);
     delete process.env.GH_TOKEN;
     const cwd = join("project", directory);
     const path = join(cwd, "package.json");
@@ -83,7 +83,7 @@ if (import.meta.main) {
     const hooks = ["prepublishOnly", "prepack"].filter((hook) => typeof manifest.scripts?.[hook] === "string");
     assert(hooks.length > 0, "Missing package build script");
     assert(process.env.GITHUB_OUTPUT);
-    const stamped = { ...manifest, version: result.version };
+    const stamped = { ...manifest, version: VERSION };
     writeFileSync(path, JSON.stringify(stamped, null, 2) + "\n");
     const output = process.cwd();
     const pnpm = (...args: string[]) => execFileSync("pnpm", args, { cwd, stdio: "inherit" });
@@ -91,11 +91,11 @@ if (import.meta.main) {
     assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), stamped, "Build changed the package manifest");
     pnpm("pack", "--ignore-scripts", "--pack-destination", output);
     const archive = join(output, "package.tgz");
-    renameSync(`${name.replace(/^@/, "").replace("/", "-")}-${result.version}.tgz`, archive);
+    renameSync(`${name.replace(/^@/, "").replace("/", "-")}-${VERSION}.tgz`, archive);
     const hash = digest(archive);
     const packed = verifyArchive(archive, name, {
-      PREVIOUS: previous,
-      VERSION: result.version,
+      PREVIOUS,
+      VERSION,
       DIGEST: hash,
     });
     assert.deepEqual(packed.exports, manifest.exports, "Packed exports changed");
@@ -113,11 +113,10 @@ if (import.meta.main) {
       ["install", "--ignore-scripts", "--no-fund", "--no-audit", archive, ...peers],
       { cwd: consumer, stdio: "inherit" },
     );
-    await smoke(consumer, name, manifest.exports, manifest.bin, result.version);
-    writeFileSync("notes.md", result.notes);
-    appendFileSync(
-      process.env.GITHUB_OUTPUT,
-      `previous=${previous}\nversion=${result.version}\ndigest=${hash}\n`,
-    );
-  }
+    await smoke(consumer, name, manifest.exports, manifest.bin, VERSION);
+    const notesHash = createHash("sha256").update(readFileSync("notes.md")).digest("hex");
+    assert.equal(`sha256:${notesHash}`, NOTES_DIGEST, "Release notes changed during packaging");
+    appendFileSync(process.env.GITHUB_OUTPUT, `digest=${hash}\n`);
 }
+
+if (import.meta.main) await pack();

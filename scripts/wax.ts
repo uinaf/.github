@@ -6,10 +6,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const repo = "uinaf/wax";
-const version = "0.12.0";
-const commit = "eb68bf63eead71673aa3b70c5dc5083c4162e5c7";
+const version = "0.13.1";
+const commit = "ae7f05dd39927c3257c37771bfc9d70e25509492";
 const archive = `wax-${version}-linux-x64.tar.gz`;
-const digest = "0927a637496642286b4ca7f582f8361496fbc48adc25db59ff662808bc600ff4";
+const digest = "21e92b94d499b6a9ba601aecdb36569c9dd5f4957fa43d28cb0184386eb52fe2";
 
 export function verifyArchive(bytes: Buffer) {
   assert.equal(createHash("sha256").update(bytes).digest("hex"), digest, "Unexpected wax archive");
@@ -100,6 +100,7 @@ if (import.meta.main && process.argv[2] === "install-preview") {
   const cwd = mkdtempSync(join(process.env.RUNNER_TEMP, "preview-"));
   try {
     install(cwd);
+    renameSync(join(cwd, archive), join(process.env.RUNNER_TEMP, "wax-preview.tar.gz"));
     renameSync(join(cwd, "wax"), join(process.env.RUNNER_TEMP, "wax-preview"));
   } finally {
     rmSync(cwd, { recursive: true, force: true });
@@ -109,7 +110,11 @@ if (import.meta.main && process.argv[2] === "install-preview") {
   const cwd = mkdtempSync(join(tmpdir(), "wax-"));
   try {
     install(cwd);
-    if (container) {
+    if (process.argv[2] === "plan") {
+      const kind = process.argv[3];
+      assert(kind === "cli" || kind === "npm");
+      execFileSync(join(cwd, "wax"), ["plan", kind, "project"], { stdio: "inherit", timeout: 180_000 });
+    } else if (container) {
       execFileSync(join(cwd, "wax"), container, { stdio: "inherit", timeout: 360_000 });
       if (process.env.ARTIFACT_TYPE) {
         verifyArtifactTags(container, process.env.ARTIFACT_TYPE);
