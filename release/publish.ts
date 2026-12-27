@@ -183,7 +183,12 @@ async function run(operation: string) {
   const tag = `v${VERSION}`;
   const gh = (...args: string[]) => execFileSync("gh", args, { encoding: "utf8", timeout: 60000 }).trim();
   const api = (path: string, query: string) => gh("api", `repos/${repository}/${path}`, "--jq", query);
-  const latest = () => api("releases/latest", "select(.immutable).tag_name");
+  const latest = () => {
+    const data: unknown = JSON.parse(gh("api", `repos/${repository}/releases/latest`));
+    record(data);
+    assert.equal(data.immutable, true, "Release is mutable");
+    return data;
+  };
   const checkTag = () => assert.equal(api(`commits/tags/${tag}`, ".sha"), sha, "Unexpected tag target");
   const path = name.replace("/", "%2f");
   const status = async () => publication(await read(`https://registry.npmjs.org/${path}`), release);
@@ -192,7 +197,7 @@ async function run(operation: string) {
     case "tag": {
       const output = process.env.GITHUB_OUTPUT;
       assert(output);
-      assert.equal(latest(), PREVIOUS);
+      assert.equal(latest().tag_name, PREVIOUS);
       assert.equal(api(`commits/${sha}`, ".commit.verification.verified"), "true");
       assert.equal(await status(), "publish");
       const ref = `refs/tags/${tag}`;
@@ -232,7 +237,9 @@ async function run(operation: string) {
         const proof = await read(`https://registry.npmjs.org/-/npm/v1/attestations/${path}@${VERSION}`);
         verifySource(proof, repository, sha, DIGEST, signer);
       });
-      if (latest() === PREVIOUS) {
+      const notes = readFileSync("payload/notes.md");
+      assert(notes.toString().trim(), "Missing release notes");
+      if (latest().tag_name === PREVIOUS) {
         gh(
           "release",
           "create",
@@ -248,8 +255,9 @@ async function run(operation: string) {
       }
       await waitForEvidence(60, () => {
         const current = latest();
-        if (current === PREVIOUS) throw new Pending(`Waiting for ${tag} to become latest`);
-        assert.equal(current, tag);
+        if (current.tag_name === PREVIOUS) throw new Pending(`Waiting for ${tag} to become latest`);
+        assert.equal(current.tag_name, tag);
+        assert(typeof current.body === "string" && notes.equals(Buffer.from(current.body)), "Release notes changed");
         try {
           gh("release", "verify", tag, "-R", repository);
         } catch (error) {

@@ -42,12 +42,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/inspect-release.ts
       - name: Compare with bloodletter
-        id: compare
-        continue-on-error: true
         timeout-minutes: 6
         env:
           GH_TOKEN: ${{ github.token }}
           VERIFIED_PLAN: ${{ steps.inspect.outputs.plan }}
         run: node scripts/bloodletter.ts
-      - if: steps.compare.outcome == 'failure'
-        run: echo "::warning::Bloodletter could not confirm the release. Check the comparison log."

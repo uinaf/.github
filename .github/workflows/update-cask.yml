@@ -64,7 +64,7 @@ jobs:
 
   audit:
     needs: prepare
-    if: needs.prepare.outputs.state == 'changed'
+    if: needs.prepare.outputs.state == 'changed' || needs.prepare.outputs.state == 'current'
     runs-on: macos-26
     timeout-minutes: 15
     env:
@@ -89,6 +89,9 @@ jobs:
 
   write:
     needs: [prepare, audit]
+    if: needs.prepare.outputs.state == 'changed'
+    outputs:
+      oid: ${{ steps.commit.outputs.pushed-oid }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     environment:
@@ -123,9 +126,9 @@ jobs:
           PROPOSAL: ${{ needs.prepare.outputs.proposal }}
 
   smoke:
-    needs: [prepare, write]
+    needs: [prepare, audit, write]
     if: >-
-      !cancelled() && needs.prepare.result == 'success' &&
+      !cancelled() && needs.prepare.result == 'success' && needs.audit.result == 'success' &&
       (needs.prepare.outputs.state == 'current' || needs.write.result == 'success')
     runs-on: macos-26
     timeout-minutes: 15
@@ -134,17 +137,26 @@ jobs:
     permissions:
       contents: read
     steps:
+      - *tools
+      - *node
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          path: project
           persist-credentials: false
           sparse-checkout: scripts/smoke-installed-app.sh
           sparse-checkout-cone-mode: false
       - *brew
       - run: brew tap uinaf/tap
+      - run: node scripts/cask.ts smoke
+        env:
+          BASE: ${{ needs.prepare.outputs.base }}
+          PROPOSAL: ${{ needs.prepare.outputs.proposal }}
+          TAP_OID: ${{ needs.prepare.outputs.state == 'current' && needs.prepare.outputs.base || needs.write.outputs.oid }}
       - run: brew trust --cask uinaf/tap/slopwake
       - id: install
         run: brew install --cask uinaf/tap/slopwake
       - run: scripts/smoke-installed-app.sh /Applications/slopwake.app
+        working-directory: project
       - if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: brew uninstall --cask --zap slopwake
       - run: test ! -e /Applications/slopwake.app

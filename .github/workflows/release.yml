@@ -58,12 +58,9 @@ jobs:
         run: node scripts/inspect-release.ts
         env:
           GH_TOKEN: ${{ github.token }}
-      - id: compare
-        continue-on-error: true
+      - name: Compare with bloodletter
         timeout-minutes: 6
         run: node scripts/bloodletter.ts
         env:
           GH_TOKEN: ${{ github.token }}
           VERIFIED_PLAN: ${{ steps.inspect.outputs.plan }}
-      - if: steps.compare.outcome == 'failure'
-        run: echo "::warning::Bloodletter could not confirm the workflow release. Check the comparison log."

@@ -75,19 +75,32 @@ export function prepare(version: string, sha: string, output: string,
     verifySigned(join(workspace, "signed"), readFileSync(join(cwd, "verified.json"), "utf8"), sha, version);
     tools.bloodletter(cwd, "tap", resolve(workspace, tap, file));
     const proposal = join(cwd, "proposal", file);
-    if (!existsSync(proposal)) return appendFileSync(output, "state=current\n");
+    const changed = existsSync(proposal);
+    const bytes = readFileSync(changed ? proposal : join(workspace, tap, file), "base64");
     const base = tools.run("git", "-C", join(workspace, tap), "rev-parse", "HEAD");
     assert.match(base, oid);
-    appendFileSync(output, `state=changed\nbase=${base}\nproposal=${readFileSync(proposal, "base64")}\n`);
+    appendFileSync(output, `state=${changed ? "changed" : "current"}\nbase=${base}\nproposal=${bytes}\n`);
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
 }
 
-export function apply(root: string, base: string, bytes: Buffer, stage: boolean,
-  git = (...args: string[]) => execFileSync("git", ["-C", root, ...args], { timeout: 60_000 })) {
+function tapGit(root: string) {
+  return (...args: string[]) => execFileSync("git", ["-C", root, ...args], { timeout: 60_000 });
+}
+
+function checkTap(root: string, base: string, git = tapGit(root)) {
   assert.equal(git("rev-parse", "HEAD").toString().trimEnd(), base, "Tap changed since preparation");
   assert(lstatSync(join(root, "Casks")).isDirectory() && lstatSync(join(root, file)).isFile());
+}
+
+export function verifyTap(root: string, expected: string, bytes: Buffer) {
+  checkTap(root, expected);
+  assert(readFileSync(join(root, file)).equals(bytes), "Cask changed since audit");
+}
+
+export function apply(root: string, base: string, bytes: Buffer, stage: boolean, git = tapGit(root)) {
+  checkTap(root, base, git);
   writeFileSync(join(root, file), bytes);
   if (stage) {
     git("add", "--", file);
@@ -122,7 +135,10 @@ if (import.meta.main) {
     const bytes = Buffer.from(PROPOSAL, "base64");
     assert.equal(bytes.toString("base64"), PROPOSAL);
     if (mode === "audit") apply(run("brew", "--repository", "uinaf/tap"), BASE, bytes, false);
-    else if (mode === "stage") {
+    else if (mode === "smoke") {
+      assert(TAP_OID && oid.test(TAP_OID));
+      verifyTap(run("brew", "--repository", "uinaf/tap"), TAP_OID, bytes);
+    } else if (mode === "stage") {
       assert(isLatest(`v${VERSION}`), "Release is no longer latest");
       apply(tap, BASE, bytes, true);
     } else {

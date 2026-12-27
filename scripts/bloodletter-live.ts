@@ -50,8 +50,7 @@ try {
     source.CHECKSUMS, source.ARCHIVES], { cwd: payload, timeout: 30_000 });
   comparePlans(readFileSync(join(payload, "verified.json"), "utf8"), verified);
 
-  writeFileSync(join(cwd, "payload/package.tgz"), "changed");
-  check(["inspect-npm"], {
+  const npm = {
     ...source,
     GITHUB_REPOSITORY: "uinaf/oxlint-config",
     GITHUB_SHA: "0f6fc2aa83cecd4b1d1a6c3ce3db5698236fd1dc",
@@ -59,7 +58,15 @@ try {
     PREVIOUS: "v2.0.0",
     VERSION: "3.0.0",
     DIGEST: "1cde23a3cadcbe561cfed8e5b607d4629210f95442b0856ef2e0fd50a8b3ded623b8f18f035610ca2a86a7378333f36630206d1632cc5cc37a02eecc2885babd",
-  }, false);
+  };
+  const archive = join(payload, "package.tgz");
+  const response = await fetch(`https://registry.npmjs.org/@uinaf/oxlint-config/-/oxlint-config-${npm.VERSION}.tgz`,
+    { signal: AbortSignal.timeout(60_000) });
+  assert(response.ok, `npm archive: ${response.status}`);
+  writeFileSync(archive, await response.bytes());
+  check(["inspect-npm"], npm, true);
+  writeFileSync(archive, "changed");
+  check(["inspect-npm"], npm, false);
 } finally {
   rmSync(cwd, { recursive: true, force: true });
 }
