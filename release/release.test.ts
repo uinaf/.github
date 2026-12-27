@@ -159,6 +159,10 @@ const npmTest = nativeTest;
 test("only an audited, freshly staged formula can reach the signed push", () => {
   const source = readFileSync(join(import.meta.dirname, "../.github/workflows/update-formula.yml"), "utf8");
   const workflow = load(source);
+  const preserve = source.indexOf('git clone --local --no-hardlinks . "$RUNNER_TEMP/formula-tools"');
+  const setup = source.indexOf("Homebrew/actions/setup-homebrew@");
+  assert(preserve >= 0 && preserve < setup);
+  assert(source.indexOf('node "$RUNNER_TEMP/formula-tools/scripts/cask.ts" audit-formula') > setup);
   assert(workflow && typeof workflow === "object" && "jobs" in workflow);
   const jobs = workflow.jobs;
   assert(jobs && typeof jobs === "object" && "write" in jobs);
