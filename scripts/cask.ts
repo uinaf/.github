@@ -92,7 +92,7 @@ function tapGit(root: string) {
 }
 
 function checkFile(root: string, path = file) {
-  assert([file, "Formula/recall.rb", "Formula/git-ship.rb"].includes(path));
+  assert([file, "Formula/recall.rb", "Formula/git-ship.rb", "Formula/wax-canary.rb"].includes(path));
   assert(lstatSync(join(root, path.split("/")[0])).isDirectory() && lstatSync(join(root, path)).isFile());
 }
 

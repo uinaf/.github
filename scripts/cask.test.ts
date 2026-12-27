@@ -158,7 +158,7 @@ test("formula audit and installation use the reviewed bytes at the expected tap 
   const git = (...args: string[]) => execFileSync("git", ["-C", root, ...args], { encoding: "utf8" }).trim();
   git("init", "-q");
   mkdirSync(join(root, "Formula"));
-  for (const tool of ["recall", "git-ship"]) {
+  for (const tool of ["recall", "git-ship", "wax-canary"]) {
     const path = `Formula/${tool}.rb`;
     const target = join(root, path);
     const proposal = Buffer.from(`updated ${tool}\n`);
