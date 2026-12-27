@@ -5,7 +5,48 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { inspect } from "./inspect-release.ts";
-import { comparePlans, containerArgs, verifyArchive, verifyPlatform, verifyTags } from "./bloodletter.ts";
+import { comparePlans, containerArgs, verifyArchive, verifyArtifactTags, verifyPlatform, verifyTags } from "./bloodletter.ts";
+
+test("an OCI artifact requires the expected manifest bytes and type at every tag", () => {
+  const type = "application/vnd.example.archive";
+  const empty = {
+    mediaType: "application/vnd.oci.empty.v1+json", size: 2,
+    digest: `sha256:${createHash("sha256").update("{}").digest("hex")}`, data: "e30=",
+  };
+  const fixture = {
+    schemaVersion: 2, mediaType: "application/vnd.oci.image.manifest.v1+json", artifactType: type,
+    config: empty, layers: [empty],
+  };
+  const manifest = Buffer.from(JSON.stringify(fixture));
+  const hash = (raw: Buffer) => `sha256:${createHash("sha256").update(raw).digest("hex")}`;
+  const digest = hash(manifest);
+  const env = { GITHUB_REPOSITORY_OWNER: "Example", PACKAGE: "tool", DIGEST: digest, TAGS: "v1\nbuild", ARTIFACT_TYPE: type };
+  const args = containerArgs(env);
+  for (const invalid of [{ ARTIFACT_TYPE: "" }, { PLATFORM: "linux/arm64" }, { ARTIFACT_TYPE: " " }]) {
+    assert.throws(() => containerArgs({ ...env, ...invalid }), assert.AssertionError);
+  }
+  const reads: string[] = [];
+  verifyArtifactTags(args, type, ref => { reads.push(ref); return manifest; });
+  assert.deepEqual(reads, ["ghcr.io/example/tool:v1", "ghcr.io/example/tool:build"]);
+  assert.throws(() => verifyArtifactTags(args, "application/vnd.example.other", () => manifest), /artifact type/);
+  assert.throws(() => verifyArtifactTags(args.slice(0, 3), type, () => manifest), /tag/);
+  for (const change of [
+    { schemaVersion: 1 }, { mediaType: "application/vnd.oci.image.index.v1+json" },
+    { mediaType: undefined }, { artifactType: undefined }, { config: undefined },
+    { config: { ...empty, mediaType: "application/vnd.oci.image.config.v1+json" } },
+    { config: { ...empty, digest } }, { config: { ...empty, size: 3 } }, { config: { ...empty, data: "AAAA" } },
+    { layers: [] }, { layers: undefined },
+  ]) {
+    const raw = Buffer.from(JSON.stringify({ ...fixture, ...change }));
+    assert.throws(() => verifyArtifactTags(args.with(2, hash(raw)), type, () => raw), assert.AssertionError);
+  }
+  const invalid = Buffer.from("{");
+  assert.throws(() => verifyArtifactTags(args.with(2, hash(invalid)), type, () => invalid), SyntaxError);
+  for (const moved of reads) {
+    assert.throws(() => verifyArtifactTags(args, type, ref =>
+      ref === moved ? Buffer.concat([manifest, Buffer.from("\n")]) : manifest), /digest mismatch/);
+  }
+});
 
 test("a tag moving after the package read blocks the pin", () => {
   const digest = `sha256:${"a".repeat(64)}`;
@@ -42,6 +83,7 @@ test("container inspection preserves tag boundaries and requires every named tag
     DIGEST: `sha256:${"a".repeat(64)}`, TAGS: "1.2.3\r\nsha-abc\r\n" };
   assert.throws(() => containerArgs({ ...env, PLATFORM: "darwin/arm64" }), assert.AssertionError);
   assert.deepEqual(containerArgs(env), ["inspect-ghcr", "example/tool", env.DIGEST, "1.2.3", "sha-abc"]);
+  assert.deepEqual(containerArgs({ ...env, ARTIFACT_TYPE: "" }), containerArgs(env));
   for (const TAGS of ["", "\n", "1.2.3\n\n", "\nsha-abc"]) {
     assert.throws(() => containerArgs({ ...env, TAGS }), assert.AssertionError);
   }

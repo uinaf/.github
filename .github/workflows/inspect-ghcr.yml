@@ -16,9 +16,13 @@ on:
         type: string
         required: true
       platform:
-        description: Required Linux image platform
+        description: Required Linux platform for a runnable image
         type: string
-        required: true
+        required: false
+      artifact-type:
+        description: Expected OCI artifact media type for a non-runnable manifest
+        type: string
+        required: false
 
 permissions: {}
 
@@ -52,3 +56,4 @@ jobs:
           DIGEST: ${{ inputs.digest }}
           TAGS: ${{ inputs.tags }}
           PLATFORM: ${{ inputs.platform }}
+          ARTIFACT_TYPE: ${{ inputs.artifact-type }}
