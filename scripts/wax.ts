@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -97,9 +97,13 @@ export function verifyPlatform(image: string, platform: string, read = inspectIm
 
 if (import.meta.main && process.argv[2] === "install-preview") {
   assert(process.env.RUNNER_TEMP);
-  const cwd = join(process.env.RUNNER_TEMP, "preview");
-  mkdirSync(cwd);
-  install(cwd);
+  const cwd = mkdtempSync(join(process.env.RUNNER_TEMP, "preview-"));
+  try {
+    install(cwd);
+    renameSync(join(cwd, "wax"), join(process.env.RUNNER_TEMP, "wax-preview"));
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
 } else if (import.meta.main) {
   const container = process.argv[2] === "inspect-ghcr" ? containerArgs(process.env) : undefined;
   const cwd = mkdtempSync(join(tmpdir(), "wax-"));
