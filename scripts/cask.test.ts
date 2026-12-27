@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { apply, check, isLatest, prepare, readback, verifySigned, verifyTap } from "./cask.ts";
+import { apply, checkoutFormula, check, isLatest, prepare, readback, verifySigned, verifyTap } from "./cask.ts";
 
 const sha = "a".repeat(40);
 const version = "1.2.3";
@@ -151,6 +151,41 @@ test("smoke requires the audited cask bytes even when unrelated files change", (
   writeFileSync(join(root, "other.rb"), bytes);
   symlinkSync("../other.rb", path);
   assert.throws(() => verifyTap(root, bytes, audited), assert.AssertionError);
+});
+
+test("formula audit and installation use the reviewed bytes at the expected tap revision", (t) => {
+  const root = scratch(t);
+  const git = (...args: string[]) => execFileSync("git", ["-C", root, ...args], { encoding: "utf8" }).trim();
+  git("init", "-q");
+  mkdirSync(join(root, "Formula"));
+  for (const tool of ["recall", "git-ship"]) {
+    const path = `Formula/${tool}.rb`;
+    const target = join(root, path);
+    const proposal = Buffer.from(`updated ${tool}\n`);
+    writeFileSync(target, "original\n");
+    const commit = () => {
+      git("add", path);
+      git("-c", "user.name=Fixture", "-c", "user.email=test@example.org", "-c", "commit.gpgsign=false", "commit", "-qm", "fixture");
+      return git("rev-parse", "HEAD");
+    };
+    const base = commit();
+    assert.throws(() => checkoutFormula(root, "main", proposal, path, "audit-formula"), assert.AssertionError);
+    assert.throws(() => checkoutFormula(root, base, proposal, "Formula/other.rb", "audit-formula"), assert.AssertionError);
+    assert.equal(readFileSync(target, "utf8"), "original\n");
+    checkoutFormula(root, base, proposal, path, "audit-formula");
+    const pushed = commit();
+    writeFileSync(target, "newer\n");
+    commit();
+    checkoutFormula(root, pushed, proposal, path, "smoke-formula");
+    assert.equal(git("rev-parse", "HEAD"), pushed);
+    assert.throws(() => checkoutFormula(root, base, proposal, path, "smoke-formula"), assert.AssertionError);
+    checkoutFormula(root, base, proposal, path, "audit-formula");
+    git("restore", path);
+    rmSync(target);
+    symlinkSync("../other.rb", target);
+    assert.throws(() => checkoutFormula(root, pushed, proposal, path, "audit-formula"), /Unexpected changes/);
+    git("restore", path);
+  }
 });
 
 test("audit and stage require the same base and exact proposal", (t) => {

@@ -106,6 +106,19 @@ reply. Once the complete set matches, publish that draft with the tag as its
 title and the exact `notes.md` as its body. Re-run failed jobs to check the
 immutable release before updating Homebrew.
 
+## Update a CLI formula
+
+Recall and git-ship call [update-formula.yml](.github/workflows/update-formula.yml)
+after inspection. Pass `version` without `v` and grant `contents: read` and
+`attestations: read`. Keep dependencies, installation and tests in the
+[tap formulas](https://github.com/uinaf/homebrew-tap/tree/main/Formula).
+Wax updates only archive URLs and SHA-256 digests.
+
+If the signed push loses its reply, re-run failed jobs. Wax checks the tap
+history before staging a change. If the formula changed since audit, compare
+the signed commit and the original proposal before proceeding. Never force
+a push. A newer release or formula ends the update.
+
 ## Recover a workflow release
 
 For `uinaf/.github`, download `notes.md` by the original planner's artifact ID.
