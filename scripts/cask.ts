@@ -160,8 +160,9 @@ if (import.meta.main) {
     assert.equal(bytes.toString("base64"), PROPOSAL);
     if (mode === "audit-formula" || mode === "smoke-formula") {
       const tool = process.env.TOOL;
-      assert(tool === "recall" || tool === "git-ship");
-      const root = run("brew", "--repository", "uinaf/tap");
+      const isolated = process.env.GITHUB_REPOSITORY === "uinaf/homebrew-wax-canary";
+      assert(isolated ? tool === "wax-canary" : tool === "recall" || tool === "git-ship");
+      const root = run("brew", "--repository", isolated ? "uinaf/wax-canary" : "uinaf/tap");
       const path = `Formula/${tool}.rb`;
       checkoutFormula(root, BASE, bytes, path, mode);
     } else if (mode === "audit") apply(run("brew", "--repository", "uinaf/tap"), BASE, bytes, false);
