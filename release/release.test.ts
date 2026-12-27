@@ -14,10 +14,16 @@ const wax = process.env.WAX_PREVIEW;
 const differential = process.env.WAX_DIFFERENTIAL === "1" || process.env.GITHUB_ACTIONS === "true" || !!wax;
 const nativeTest = { skip: !differential && "Set WAX_PREVIEW" };
 const headerDate = "2025-01-02";
-if (differential) {
+let reportedPreview = false;
+
+function preview() {
   assert(wax, "Set WAX_PREVIEW for the native planner comparison");
   assert(isAbsolute(wax), "WAX_PREVIEW must be an absolute path");
-  console.log(`Wax preview sha256:${createHash("sha256").update(readFileSync(wax)).digest("hex")}`);
+  if (!reportedPreview) {
+    console.log(`Wax preview sha256:${createHash("sha256").update(readFileSync(wax)).digest("hex")}`);
+    reportedPreview = true;
+  }
+  return wax;
 }
 
 function plannerTest(name: string, run: (t: TestContext) => Promise<void>) {
@@ -56,7 +62,7 @@ const candidate = { PREVIOUS: "v1.0.0", VERSION: "1.0.1", DIGEST: "ab".repeat(64
 
 function nativePlan(args: Parameters<typeof sharedPlan>, fault = "", wrapper = false) {
   const [dir, repository, tag, head, policy = "semver", attempt = "1"] = args;
-  assert(wax, "Missing verified Wax preview binary");
+  const wax = preview();
   const cwd = mkdtempSync(join(dir, "planner-"));
   const gh = join(cwd, "gh");
   copyFileSync(new URL("./planner-gh.fixture.ts", import.meta.url), gh);
@@ -215,7 +221,7 @@ function uploadCommand() {
 }
 
 function runNpm(cwd: string, env: NodeJS.ProcessEnv) {
-  assert(wax, "Missing verified Wax preview binary");
+  const wax = preview();
   for (const program of ["gh", "curl", "sleep", "npm"]) {
     const fixture = program === "gh" && env.OPERATION === "npm" ? "./planner-gh.fixture.ts" : "./npm.fixture.ts";
     copyFileSync(new URL(fixture, import.meta.url), join(cwd, program));
