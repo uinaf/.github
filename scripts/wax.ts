@@ -6,10 +6,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const repo = "uinaf/wax";
-const version = "0.15.0";
-const commit = "dba23071f96e8c3927daf3982ed71c599b176c90";
+const version = "0.16.0";
+const commit = "97d9c1b27fa1ebcfbc2bf6b877e18b503e90d05a";
 const archive = `wax-${version}-linux-x64.tar.gz`;
-const digest = "7103a9ca3681a7bae2f6c8207bf6846555412e880f35a29d349f0ef674e0c8d5";
+const digest = "034bdd390a1420b5bf97d51363e10d9b5c28880e4ebfc7c9e8d1422b503dafd5";
 
 export function verifyArchive(bytes: Buffer) {
   assert.equal(createHash("sha256").update(bytes).digest("hex"), digest, "Unexpected wax archive");
@@ -122,6 +122,9 @@ if (import.meta.main && process.argv[2] === "install-preview") {
         verifyPlatform(`ghcr.io/${container[1]}@${container[2]}`, process.env.PLATFORM ?? "");
         verifyTags(container);
       }
+    } else if (process.argv[2] === "formula") {
+      assert.equal(process.argv.length, 4);
+      execFileSync(join(cwd, "wax"), ["formula", process.argv[3]], { stdio: "inherit", timeout: 480_000 });
     } else if (["inspect-npm", "decide-npm", "reserve-npm", "finalize-npm"].includes(process.argv[2])) {
       execFileSync(join(cwd, "wax"), [process.argv[2]], { stdio: "inherit" });
     } else {

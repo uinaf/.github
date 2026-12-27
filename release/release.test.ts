@@ -131,6 +131,35 @@ function finalize(t: TestContext, scenario: string, repository = repo, packageNa
 
 const npmTest = { skip: !process.env.WAX_PREVIEW && process.env.GITHUB_ACTIONS !== "true" && "Set WAX_PREVIEW" };
 
+test("only an audited, freshly staged formula can reach the signed push", () => {
+  const source = readFileSync(join(import.meta.dirname, "../.github/workflows/update-formula.yml"), "utf8");
+  const workflow = load(source);
+  assert(workflow && typeof workflow === "object" && "jobs" in workflow);
+  const jobs = workflow.jobs;
+  assert(jobs && typeof jobs === "object" && "write" in jobs);
+  const write = jobs.write;
+  assert(write && typeof write === "object" && "steps" in write && Array.isArray(write.steps));
+  assert.partialDeepStrictEqual(write, {
+    needs: ["prepare", "audit"],
+    permissions: { contents: "read", attestations: "read" },
+    environment: { name: "release" },
+  });
+  const [stage, push, readback] = write.steps.slice(-3);
+  assert.equal(stage.run, "node scripts/wax.ts formula stage");
+  assert.equal(stage.env.ORIGINAL, "${{ needs.prepare.outputs.original }}");
+  assert.equal(stage.env.PROPOSAL, "${{ needs.prepare.outputs.proposal }}");
+  assert.equal(push.if, "steps.stage.outputs.state == 'changed'");
+  assert.match(push.uses, /^pgaskin\/push-signed-commits@[a-f0-9]{40}$/);
+  assert.equal(push.with.repository, "uinaf/homebrew-tap");
+  assert.equal(push.with["app-key"], "${{ secrets.UINAF_CI_APP_PRIVATE_KEY }}");
+  assert.equal(source.split("secrets.").length, 2);
+  assert.equal(readback.if, push.if);
+  assert.equal(readback.run, "node scripts/wax.ts formula readback");
+  assert.equal(readback.env.TAP_OID, "${{ steps.commit.outputs.pushed-oid }}");
+  assert.equal(readback.env.BASE, "${{ steps.stage.outputs.base }}");
+  assert.equal(readback.env.PROPOSAL, stage.env.PROPOSAL);
+});
+
 function uploadCommand() {
   const workflow = load(readFileSync(join(import.meta.dirname, "../.github/workflows/publish-npm.yml"), "utf8"));
   assert(workflow && typeof workflow === "object" && "jobs" in workflow && !("env" in workflow));

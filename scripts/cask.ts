@@ -91,8 +91,9 @@ function tapGit(root: string) {
   return (...args: string[]) => execFileSync("git", ["-C", root, ...args], { timeout: 60_000 });
 }
 
-function checkFile(root: string) {
-  assert(lstatSync(join(root, "Casks")).isDirectory() && lstatSync(join(root, file)).isFile());
+function checkFile(root: string, path = file) {
+  assert([file, "Formula/recall.rb", "Formula/git-ship.rb"].includes(path));
+  assert(lstatSync(join(root, path.split("/")[0])).isDirectory() && lstatSync(join(root, path)).isFile());
 }
 
 export function verifyTap(root: string, bytes: Buffer, expected: string) {
@@ -104,6 +105,18 @@ export function verifyTap(root: string, bytes: Buffer, expected: string) {
   assert.equal(git("rev-parse", "HEAD").toString().trimEnd(), expected);
   checkFile(root);
   assert(readFileSync(join(root, file)).equals(bytes), "Unexpected cask at audited commit");
+}
+
+export function checkoutFormula(root: string, base: string, bytes: Buffer, path: string, mode: "audit-formula" | "smoke-formula") {
+  assert(path.startsWith("Formula/") && oid.test(base));
+  const git = tapGit(root);
+  assert.equal(git("status", "--porcelain").length, 0, "Unexpected changes in the tap");
+  if (git("rev-parse", "--is-shallow-repository").toString().trim() === "true") git("fetch", "--depth=1", "origin", base);
+  git("switch", "--detach", base);
+  assert.equal(git("rev-parse", "HEAD").toString().trim(), base);
+  checkFile(root, path);
+  if (mode === "audit-formula") writeFileSync(join(root, path), bytes);
+  assert.deepEqual(readFileSync(join(root, path)), bytes);
 }
 
 export function apply(root: string, base: string, bytes: Buffer, stage: boolean, git = tapGit(root)) {
@@ -134,7 +147,10 @@ export function readback(commit: unknown, pushed: string, base: string, bytes: B
 if (import.meta.main) {
   const mode = process.argv[2];
   const { VERSION, GITHUB_SHA, GITHUB_OUTPUT, BASE, PROPOSAL, TAP_OID } = process.env;
-  if (mode === "check") check(process.env);
+  if (mode === "installed-git-ship") {
+    assert(VERSION && /^\d+\.\d+\.\d+$/.test(VERSION));
+    assert.equal(run("git", "ship", "version"), `git-ship ${VERSION}`);
+  } else if (mode === "check") check(process.env);
   else if (mode === "prepare") {
     assert(VERSION && GITHUB_SHA && GITHUB_OUTPUT);
     prepare(VERSION, GITHUB_SHA, GITHUB_OUTPUT);
@@ -142,7 +158,13 @@ if (import.meta.main) {
     assert(BASE && oid.test(BASE) && PROPOSAL);
     const bytes = Buffer.from(PROPOSAL, "base64");
     assert.equal(bytes.toString("base64"), PROPOSAL);
-    if (mode === "audit") apply(run("brew", "--repository", "uinaf/tap"), BASE, bytes, false);
+    if (mode === "audit-formula" || mode === "smoke-formula") {
+      const tool = process.env.TOOL;
+      assert(tool === "recall" || tool === "git-ship");
+      const root = run("brew", "--repository", "uinaf/tap");
+      const path = `Formula/${tool}.rb`;
+      checkoutFormula(root, BASE, bytes, path, mode);
+    } else if (mode === "audit") apply(run("brew", "--repository", "uinaf/tap"), BASE, bytes, false);
     else if (mode === "smoke") {
       assert(TAP_OID);
       verifyTap(run("brew", "--repository", "uinaf/tap"), bytes, TAP_OID);
