@@ -41,7 +41,12 @@ export function install(cwd: string) {
 export function containerArgs(env: NodeJS.ProcessEnv) {
   const { GITHUB_REPOSITORY_OWNER: owner, PACKAGE: name, DIGEST, TAGS, PLATFORM } = env;
   assert(owner && name && DIGEST && TAGS);
-  assert.match(PLATFORM ?? "", /^linux\/(arm64|amd64)$/);
+  if (env.ARTIFACT_TYPE) {
+    assert(!PLATFORM, "Choose either a platform or an artifact type");
+    assert.match(env.ARTIFACT_TYPE, /^application\/[a-z0-9][a-z0-9.+_-]*$/i);
+  } else {
+    assert.match(PLATFORM ?? "", /^linux\/(arm64|amd64)$/);
+  }
   const tags = TAGS.replace(/\r?\n$/, "").split(/\r?\n/);
   assert(tags.every(tag => tag.length > 0), "Missing container tag");
   return ["inspect-ghcr", `${owner.toLowerCase()}/${name}`, DIGEST, ...tags];
@@ -50,6 +55,30 @@ export function containerArgs(env: NodeJS.ProcessEnv) {
 function inspectImage(ref: string, field: "Image" | "Manifest") {
   return execFileSync("docker", ["buildx", "imagetools", "inspect", ref, "--format", `{{json .${field}}}`],
     { encoding: "utf8", timeout: 60_000 });
+}
+
+function rawManifest(ref: string) {
+  return execFileSync("docker", ["buildx", "imagetools", "inspect", ref, "--raw"], { timeout: 60_000 });
+}
+
+export function verifyArtifactTags(args: string[], type: string, read = rawManifest) {
+  const [, name, digest, ...tags] = args;
+  assert(tags.length > 0, "Missing artifact tag");
+  for (const tag of tags) {
+    const ref = `ghcr.io/${name}:${tag}`;
+    const raw = read(ref);
+    assert.equal(`sha256:${createHash("sha256").update(raw).digest("hex")}`, digest, `Registry digest mismatch for ${ref}`);
+    const manifest = JSON.parse(raw.toString("utf8"));
+    assert.equal(manifest.schemaVersion, 2);
+    assert.equal(manifest.mediaType, "application/vnd.oci.image.manifest.v1+json");
+    assert.equal(manifest.artifactType, type, `Wrong artifact type for ${ref}`);
+    const config = manifest.config;
+    assert.equal(config?.mediaType, "application/vnd.oci.empty.v1+json", `Expected an empty OCI config for ${ref}`);
+    assert.equal(config.size, 2);
+    assert.equal(config.digest, `sha256:${createHash("sha256").update("{}").digest("hex")}`);
+    if (config.data !== undefined) assert.equal(config.data, Buffer.from("{}").toString("base64"));
+    assert(Array.isArray(manifest.layers) && manifest.layers.length > 0, `Missing artifact layers for ${ref}`);
+  }
 }
 
 export function verifyTags(args: string[], read = inspectImage) {
@@ -73,8 +102,12 @@ if (import.meta.main) {
     install(cwd);
     if (container) {
       execFileSync(join(cwd, "bloodletter"), container, { stdio: "inherit", timeout: 360_000 });
-      verifyPlatform(`ghcr.io/${container[1]}@${container[2]}`, process.env.PLATFORM ?? "");
-      verifyTags(container);
+      if (process.env.ARTIFACT_TYPE) {
+        verifyArtifactTags(container, process.env.ARTIFACT_TYPE);
+      } else {
+        verifyPlatform(`ghcr.io/${container[1]}@${container[2]}`, process.env.PLATFORM ?? "");
+        verifyTags(container);
+      }
     } else if (process.argv[2] === "inspect-npm") {
       execFileSync(join(cwd, "bloodletter"), ["inspect-npm"], { stdio: "inherit" });
     } else {

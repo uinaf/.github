@@ -33,10 +33,16 @@ Call [inspect-ghcr](.github/workflows/inspect-ghcr.yml) after pushing an image
 and before pinning its digest. Grant `contents: read` and `packages: read`.
 The calling repository needs read access to the package. Pass its single-level
 `package` name, the build’s `digest` and the expected `tags`, one per line.
-The caller must include a build-specific tag. Set `platform` to
+The caller must include a build-specific tag. For images, set `platform` to
 `linux/arm64` or `linux/amd64`. The check reads GitHub package metadata and
 the image configuration by digest. It resolves each tag again through the
 registry before returning. It does not run the image or verify deployment.
+
+For a non-runnable OCI artifact, omit `platform` and pass `artifact-type`
+with the exact `application/…` media type. Each tag must resolve to one OCI
+image manifest with explicit `mediaType` and `artifactType`, an empty OCI config
+and at least one layer. The check hashes the raw manifest at each tag.
+Verify the layers separately by digest.
 
 Make the pin job depend on inspection and deploy by digest. On `conflict` or
 `reconcile`, compare the original build with the current tags. On `unresolved`,
