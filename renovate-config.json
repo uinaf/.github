@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "uinaf shared Renovate policy: daily, with the Vite+ and Oxlint toolchain groups at any time, one-day release age matching pnpm's default except for the @uinaf and @putdotio npm scopes and runtime patch and minor releases, which open at once, patch and minor grouped and automerged after checks, branches rebased only on conflict, weekly lockfile maintenance, majors as PRs that merge by hand, OSV alerts, digest pinning.",
+  "description": "Weekly updates by owner. Security alerts, runtime patches and minors, and initial pins open immediately. Majors merge by hand.",
   "extends": [
     "config:recommended",
     ":semanticCommitTypeAll(deps)",
@@ -92,23 +92,7 @@
       "groupName": "{{depName}} runtime"
     },
     {
-      "description": "Runtime patch and minor releases carry security fixes, so they skip the release age and the schedule and open before other PRs",
-      "matchDepNames": [
-        "python",
-        "node"
-      ],
-      "matchUpdateTypes": [
-        "patch",
-        "minor"
-      ],
-      "minimumReleaseAge": null,
-      "schedule": [
-        "at any time"
-      ],
-      "prPriority": 10
-    },
-    {
-      "description": "Blood releases are immutable and arrive almost daily, and each one can refuse older pins, so patch and minor releases open at once in their own PR",
+      "description": "Keep Blood in its own PR",
       "matchPackageNames": [
         "anomalyco/blood",
         "github:anomalyco/blood"
@@ -118,28 +102,21 @@
         "minor"
       ],
       "groupName": "blood",
-      "minimumReleaseAge": null,
-      "schedule": [
-        "at any time"
-      ]
+      "schedule": ["at any time"],
+      "minimumReleaseAge": null
     },
     {
-      "description": "Keep Vite+ and its Vite core together, and open the PR only once every member has aged, so pnpm's release-age check never fails it; the passed release-age check counts as success on branches whose CI runs only on PRs. Renovate opens a not-pending PR one run after it pushes the branch, so every member runs at any time. Consumers with explicit Vitest pins use the renovate-vite-plus preset.",
+      "description": "Filter young releases before creating the Vite+ branch so the PR can open in the same run.",
       "matchPackageNames": [
         "vite-plus",
         "@voidzero-dev/vite-plus-core"
       ],
       "groupName": "vite-plus toolchain",
-      "schedule": [
-        "at any time"
-      ],
-      "internalChecksFilter": "none",
-      "prCreation": "not-pending",
-      "internalChecksAsSuccess": true,
+      "schedule": ["at any time"],
       "separateMajorMinor": false
     },
     {
-      "description": "Update Effect, Foldkit, Alchemy and Distilled together to keep their Effect peers compatible. Wait for every update to meet its release age before opening the PR. Count passing internal checks on branches where CI runs only on PRs. Majors still merge by hand.",
+      "description": "Update Effect, Foldkit, Alchemy and Distilled together to keep their Effect peers compatible.",
       "matchPackageNames": [
         "effect",
         "@effect/*",
@@ -150,9 +127,6 @@
         "@distilled.cloud/*"
       ],
       "groupName": "effect",
-      "internalChecksFilter": "none",
-      "prCreation": "not-pending",
-      "internalChecksAsSuccess": true,
       "separateMajorMinor": false
     },
     {
@@ -169,25 +143,12 @@
         "@nkzw/oxlint-config"
       ],
       "groupName": "oxlint toolchain",
+      "schedule": ["at any time"],
       "groupSlug": "oxlint-toolchain",
-      "schedule": [
-        "at any time"
-      ],
       "separateMajorMinor": false,
       "internalChecksFilter": "strict",
       "prCreation": "immediate",
       "internalChecksAsSuccess": false
-    },
-    {
-      "description": "Pin Actions and images by digest on the initial run without waiting for release age",
-      "matchUpdateTypes": [
-        "pin",
-        "pinDigest"
-      ],
-      "minimumReleaseAge": null,
-      "schedule": [
-        "at any time"
-      ]
     },
     {
       "description": "First-party shared workflows and actions pin like any action; a release age adds nothing for a repository we own",
@@ -205,7 +166,7 @@
       ]
     },
     {
-      "description": "First-party npm scopes skip the release age, matching the pnpm minimumReleaseAgeExclude in our workspaces. A one-minute age, unlike none, still sets a passing release-age check (Renovate turns a zero age into none), so not-pending groups open the PR at once on branches whose CI runs only on PRs. Outside the toolchain groups they keep the daily schedule: a grouped branch takes its schedule from its first member, and @-scoped names sort first. Third-party members of the same group still age.",
+      "description": "First-party npm scopes match the pnpm minimumReleaseAgeExclude in our workspaces.",
       "matchDatasources": [
         "npm"
       ],
@@ -230,6 +191,32 @@
         "lockFileMaintenance"
       ],
       "minimumReleaseAge": null
+    },
+    {
+      "matchRepositories": ["uinaf/*"],
+      "schedule": ["* 0-5 * * 2"]
+    },
+    {
+      "matchRepositories": ["putdotio/*"],
+      "schedule": ["* 0-5 * * 3"]
+    },
+    {
+      "matchRepositories": ["altaywtf/*", "!altaywtf/dotfiles"],
+      "schedule": ["* 0-5 * * 4"]
+    },
+    {
+      "description": "Runtime patches and minors can ship before security advisories.",
+      "matchDepNames": ["python", "node"],
+      "matchUpdateTypes": ["patch", "minor"],
+      "minimumReleaseAge": null,
+      "schedule": ["at any time"],
+      "prPriority": 10
+    },
+    {
+      "description": "Pin Actions and images by digest on the initial run without waiting for release age",
+      "matchUpdateTypes": ["pin", "pinDigest"],
+      "minimumReleaseAge": null,
+      "schedule": ["at any time"]
     },
     {
       "description": "Majors open their own PRs without dashboard approval, so CI shows what breaks, and always merge by hand",
