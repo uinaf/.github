@@ -78,11 +78,13 @@ jobs:
       TAP: ${{ github.repository == 'uinaf/homebrew-wax-canary' && 'uinaf/wax-canary' || 'uinaf/tap' }}
     steps:
       - *tools
-      - *node
+      - name: Preserve audit tools before Homebrew replaces the workspace with the tap
+        run: git clone --local --no-hardlinks . "$RUNNER_TEMP/formula-tools"
       - &brew
         uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
+      - *node
       - run: brew tap "$TAP"
-      - run: node scripts/cask.ts audit-formula
+      - run: node "$RUNNER_TEMP/formula-tools/scripts/cask.ts" audit-formula
         env:
           BASE: ${{ needs.prepare.outputs.base }}
           PROPOSAL: ${{ needs.prepare.outputs.proposal }}
