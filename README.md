@@ -110,6 +110,11 @@ immutable release before updating Homebrew.
 
 ## Update a CLI formula
 
+The [isolated tap](https://github.com/uinaf/homebrew-wax-canary) can dispatch
+`formula.yml` on main to run the shared preparation and macOS audit. It stages
+the audited bytes in its own repository. Only Recall and git-ship can enter
+the production writer.
+
 Recall and git-ship call [update-formula.yml](.github/workflows/update-formula.yml)
 after inspection. Pass `version` without `v` and grant `contents: read` and
 `attestations: read`. Keep dependencies, installation and tests in the

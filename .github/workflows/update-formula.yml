@@ -2,6 +2,13 @@ name: Update CLI formula
 
 on:
   workflow_call:
+    outputs:
+      proposal:
+        description: Audited formula for the isolated tap
+        value: ${{ jobs.audit.outputs.proposal }}
+      original:
+        description: Original formula blob for the isolated tap
+        value: ${{ jobs.audit.outputs.original }}
     inputs:
       version:
         required: true
@@ -12,9 +19,13 @@ permissions: {}
 jobs:
   prepare:
     if: >-
-      (github.repository == 'uinaf/recall' || github.repository == 'uinaf/git-ship') &&
-      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      github.workflow_ref == format('{0}/.github/workflows/release.yml@refs/heads/main', github.repository)
+      github.ref == 'refs/heads/main' &&
+      (((github.repository == 'uinaf/recall' || github.repository == 'uinaf/git-ship') &&
+        github.event_name == 'push' &&
+        github.workflow_ref == format('{0}/.github/workflows/release.yml@refs/heads/main', github.repository)) ||
+       (github.repository == 'uinaf/homebrew-wax-canary' && github.repository_id == '1514157212' &&
+        github.event_name == 'workflow_dispatch' &&
+        github.workflow_ref == 'uinaf/homebrew-wax-canary/.github/workflows/formula.yml@refs/heads/main'))
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions: &verify
@@ -41,7 +52,7 @@ jobs:
       - &tap
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: uinaf/homebrew-tap
+          repository: ${{ github.repository == 'uinaf/homebrew-wax-canary' && 'uinaf/homebrew-wax-canary' || 'uinaf/homebrew-tap' }}
           ref: main
           path: homebrew-tap
           persist-credentials: false
@@ -53,6 +64,9 @@ jobs:
 
   audit:
     needs: prepare
+    outputs:
+      proposal: ${{ github.repository == 'uinaf/homebrew-wax-canary' && needs.prepare.outputs.proposal || '' }}
+      original: ${{ github.repository == 'uinaf/homebrew-wax-canary' && needs.prepare.outputs.original || '' }}
     if: needs.prepare.outputs.state == 'changed' || needs.prepare.outputs.state == 'current'
     runs-on: macos-26
     timeout-minutes: 15
@@ -61,26 +75,28 @@ jobs:
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
       TOOL: ${{ needs.prepare.outputs.tool }}
+      TAP: ${{ github.repository == 'uinaf/homebrew-wax-canary' && 'uinaf/wax-canary' || 'uinaf/tap' }}
     steps:
       - *tools
       - *node
       - &brew
         uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
-      - run: brew tap uinaf/tap
+      - run: brew tap "$TAP"
       - run: node scripts/cask.ts audit-formula
         env:
           BASE: ${{ needs.prepare.outputs.base }}
           PROPOSAL: ${{ needs.prepare.outputs.proposal }}
-      - run: brew trust --formula "uinaf/tap/$TOOL"
-      - run: brew readall --os=all --arch=all uinaf/tap
-      - run: brew style "uinaf/tap/$TOOL"
-      - run: brew audit --strict --online --formula "uinaf/tap/$TOOL"
+      - run: brew trust --formula "$TAP/$TOOL"
+      - run: brew readall --os=all --arch=all "$TAP"
+      - run: brew style "$TAP/$TOOL"
+      - run: brew audit --strict --online --formula "$TAP/$TOOL"
         env:
           HOMEBREW_GITHUB_API_TOKEN: ${{ github.token }}
-      - run: brew install "uinaf/tap/$TOOL"
-      - run: brew test "uinaf/tap/$TOOL"
+      - run: brew install "$TAP/$TOOL"
+      - run: brew test "$TAP/$TOOL"
 
   write:
+    if: github.repository == 'uinaf/recall' || github.repository == 'uinaf/git-ship'
     needs: [prepare, audit]
     runs-on: ubuntu-26.04
     timeout-minutes: 12

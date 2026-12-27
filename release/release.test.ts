@@ -165,9 +165,17 @@ test("only an audited, freshly staged formula can reach the signed push", () => 
   const write = jobs.write;
   assert(write && typeof write === "object" && "steps" in write && Array.isArray(write.steps));
   assert.partialDeepStrictEqual(write, {
+    if: "github.repository == 'uinaf/recall' || github.repository == 'uinaf/git-ship'",
     needs: ["prepare", "audit"],
     permissions: { contents: "read", attestations: "read" },
     environment: { name: "release" },
+  });
+  assert.partialDeepStrictEqual(jobs, {
+    prepare: { permissions: { contents: "read", attestations: "read" } },
+    audit: { permissions: { contents: "read" }, outputs: {
+      proposal: "${{ github.repository == 'uinaf/homebrew-wax-canary' && needs.prepare.outputs.proposal || '' }}",
+      original: "${{ github.repository == 'uinaf/homebrew-wax-canary' && needs.prepare.outputs.original || '' }}",
+    } },
   });
   const [stage, push, readback] = write.steps.slice(-3);
   assert.equal(stage.run, "node scripts/wax.ts formula stage");
