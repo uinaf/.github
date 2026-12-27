@@ -71,6 +71,7 @@ for (const [file, input] of configs) {
     const preset = basename(file);
     if (preset === "renovate-config.json" || preset === "renovate-vite-plus.json") {
       await checkGroup(config, "effect", effectGroup);
+      await checkSchedule(config);
     }
     if (preset === "renovate-config.json") {
       await checkGroup(config, "oxlint toolchain", lintToolchain);
@@ -90,6 +91,33 @@ for (const [file, input] of configs) {
 }
 process.exit(failed ? 1 : 0);
 
+async function checkSchedule(preset) {
+  const config = mergeChildConfig(getConfig(), preset);
+  assert.equal(config.osvVulnerabilityAlerts, true);
+  assert.deepEqual(config.vulnerabilityAlerts.schedule, []);
+  assert.equal(config.vulnerabilityAlerts.prCreation, "immediate");
+  for (const [repository, day] of [["uinaf/.github", 2], ["putdotio/.github", 3], ["altaywtf/.github", 4], ["altaywtf/dotfiles", "*"]]) {
+    const weekly = [`* 0-5 * * ${day}`];
+    const anytime = ["at any time"];
+    const update = async (depName, updateType, manager = "github-actions") => {
+      const mapped = await applyPackageRules({ ...config, repository, manager, depName, packageName: depName });
+      return applyPackageRules({ ...mapped, updateType });
+    };
+    for (const name of ["jdx/mise", "actions/checkout", "node", "python"]) {
+      assert.deepEqual((await update(name, "major")).schedule, weekly, `${repository} ${name} major`);
+    }
+    for (const name of ["node", "python"]) {
+      for (const type of ["patch", "minor"]) assert.deepEqual((await update(name, type)).schedule, anytime);
+    }
+    for (const type of ["pin", "pinDigest"]) assert.deepEqual((await update("actions/checkout", type)).schedule, anytime);
+    assert.deepEqual((await update("actions/checkout", "digest")).schedule, weekly);
+    for (const name of ["uinaf/.github", "putdotio/.github", "altaywtf/.github", "anomalyco/blood", "vite-plus", "oxlint"]) {
+      const applied = await update(name, "patch", name.endsWith(".github") ? "github-actions" : "npm");
+      assert.deepEqual(applied.schedule, day === "*" ? anytime : weekly, `${repository} ${name}`);
+    }
+  }
+}
+
 async function checkGroup(preset, groupName, packageNames, required = packageNames) {
   const config = mergeChildConfig(getConfig(), preset);
   const settings = new Map();
@@ -98,6 +126,7 @@ async function checkGroup(preset, groupName, packageNames, required = packageNam
       const applied = await applyPackageRules(
         await applyPackageRules({
           ...config,
+          repository: "uinaf/.github",
           manager: "npm",
           datasource: "npm",
           packageName,
@@ -108,9 +137,9 @@ async function checkGroup(preset, groupName, packageNames, required = packageNam
         assert.equal(applied.groupName, groupName, `${packageName} ${updateType} group`);
       }
       if (applied.groupName !== groupName) continue;
-      if (groupName.endsWith(" toolchain")) {
-        assert.deepEqual(applied.schedule, ["at any time"], `${packageName} ${updateType} schedule`);
-      }
+      assert.deepEqual(applied.schedule, ["* 0-5 * * 2"], `${packageName} ${updateType} schedule`);
+      assert.equal(applied.internalChecksFilter, "strict");
+      assert.equal(applied.prCreation, "immediate");
       settings.set(
         `${packageName} ${updateType}`,
         JSON.stringify(Object.fromEntries(groupKeys.map((key) => [key, applied[key]]))),

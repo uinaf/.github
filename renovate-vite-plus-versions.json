@@ -13,6 +13,11 @@
   },
   "packageRules": [
     {
+      "matchRepositories": ["altaywtf/dotfiles"],
+      "matchPackageNames": ["vitest", "@vitest/coverage-v8", "@vitest/coverage-istanbul", "@vitest/browser-playwright"],
+      "schedule": ["at any time"]
+    },
+    {
       "description": "Keep the runner, core, coverage, Playwright provider, Oxlint and its plugin API on the versions bundled by Vite+.",
       "matchDatasources": [
         "npm",
@@ -29,13 +34,7 @@
         "@oxlint/plugins"
       ],
       "groupName": "vite-plus toolchain",
-      "schedule": [
-        "at any time"
-      ],
       "separateMajorMinor": false,
-      "internalChecksFilter": "none",
-      "prCreation": "not-pending",
-      "internalChecksAsSuccess": true,
       "overrideDatasource": "custom.vite-plus-component",
       "registryUrls": [
         "https://registry.npmjs.org/vite-plus"
@@ -57,14 +56,8 @@
         "@nkzw/oxlint-config"
       ],
       "groupName": "vite-plus toolchain",
-      "schedule": [
-        "at any time"
-      ],
       "groupSlug": "vite-plus-toolchain",
-      "separateMajorMinor": false,
-      "internalChecksFilter": "none",
-      "prCreation": "not-pending",
-      "internalChecksAsSuccess": true
+      "separateMajorMinor": false
     }
   ]
 }
