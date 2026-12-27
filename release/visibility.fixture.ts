@@ -28,7 +28,8 @@ globalThis.fetch = async (url) => {
   if (String(url).includes("/attestations/")) {
     return Response.json({ attestations: [{ predicateType: "https://slsa.dev/provenance/v1", bundle: {} }] });
   }
-  if (scenario?.startsWith("tag-") || scenario === "expired" || (scenario === "npm" && elapsed < 76_000)) {
+  if (scenario?.startsWith("tag-") || ["expired", "lost", "skipped-job", "skipped-step", "partial", "unknown", "mixed"].includes(scenario ?? "") ||
+    (scenario === "npm" && elapsed < 76_000)) {
     return Response.json({ "dist-tags": { latest: "1.0.7" }, versions: {} });
   }
   const integrity = "sha512-" + Buffer.from(hash ?? "", "hex").toString("base64");
@@ -56,12 +57,29 @@ mock.method(childProcess, "execFileSync", (program: string, args: string[], opti
     return exec(program, args, options);
   }
   if (program === "npm") {
+    assert.equal(options.env?.GH_TOKEN, undefined);
     assert.deepEqual(args, ["publish", "./payload/package.tgz", "--ignore-scripts", "--access", "public", "--provenance"]);
     log("publish");
+    if (scenario === "lost") throw Error("Lost npm reply");
     return "";
   }
   if (program === "tar") return exec(program, args, { encoding: "utf8" });
   if (program !== "gh") throw new Error(`Unexpected program ${program}`);
+  if (args[0] === "api" && args[1].includes("/attempts/")) {
+    if (scenario === "unknown") throw Error("History unavailable");
+    const n = Number(args[1].split("/attempts/")[1].split("/")[0]);
+    const skipped = scenario === "skipped-step" || (scenario === "mixed" && n === 1);
+    return JSON.stringify({
+      total_count: scenario === "partial" ? 2 : 1,
+      jobs: [{
+        name: "release / npm", run_id: 123, run_attempt: n, head_sha: sha, status: "completed",
+        conclusion: scenario === "skipped-job" ? "skipped" : "failure",
+        steps: scenario === "skipped-job" ? [] : [
+          { name: "Publish tested npm archive", conclusion: skipped ? "skipped" : "failure" },
+        ],
+      }],
+    });
+  }
   const command = args.slice(0, 2).join(" ");
   switch (command) {
     case `api repos/${repository}/commits/${sha}`:

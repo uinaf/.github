@@ -28,7 +28,7 @@ const repo = "example/library";
 const name = "@example/library";
 const candidate = { PREVIOUS: "v1.0.0", VERSION: "1.0.1", DIGEST: "ab".repeat(64) };
 
-function finalize(t: TestContext, scenario: string, repository = repo, packageName = name, operation = "github") {
+function payload(t: TestContext, packageName: string) {
   const cwd = scratch(t);
   mkdirSync(join(cwd, "payload"));
   writeFileSync(join(cwd, "payload/notes.md"), "## Changes\n\nReleased ✓\n");
@@ -38,6 +38,11 @@ function finalize(t: TestContext, scenario: string, repository = repo, packageNa
     JSON.stringify({ name: packageName, version: "2.0.0", publishConfig: { access: "public" } }),
   );
   execFileSync("tar", ["-czf", "payload/package.tgz", "package"], { cwd });
+  return cwd;
+}
+
+function finalize(t: TestContext, scenario: string, repository = repo, packageName = name, operation = "github",
+  attempt = "1", reserved = "1", cwd = payload(t, packageName)) {
   writeFileSync(join(cwd, "events"), "");
   const result = spawnSync(
     process.execPath,
@@ -55,6 +60,10 @@ function finalize(t: TestContext, scenario: string, repository = repo, packageNa
         PATH: process.env.PATH,
         HOME: cwd,
         SCENARIO: scenario,
+        GITHUB_RUN_ID: "123",
+        GH_TOKEN: "fixture",
+        GITHUB_RUN_ATTEMPT: attempt,
+        RESERVED_ATTEMPT: reserved,
         GITHUB_REPOSITORY: repository,
         GITHUB_SHA: "a".repeat(40),
         SIGNER_SHA: "b".repeat(40),
@@ -72,14 +81,59 @@ function finalize(t: TestContext, scenario: string, repository = repo, packageNa
 
 test("stop before reserving a superseded version but keep a previously reserved tag", (t) => {
   for (const [scenario, expected] of [
-    ["tag-new", ["reserve", "state=reserved"]],
-    ["tag-race", ["main advanced", "reserve", "state=reserved"]],
+    ["tag-new", ["reserve", "attempt=1", "state=reserved"]],
+    ["tag-race", ["main advanced", "reserve", "attempt=1", "state=reserved"]],
     ["tag-moved", ["state=superseded"]],
     ["tag-existing", ["state=reserved"]],
   ] as const) {
     const result = finalize(t, scenario, repo, name, "tag");
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(result.events, expected);
+  }
+});
+
+test("a lost npm reply never authorizes a second publish while the registry is stale", (t) => {
+  const cwd = payload(t, name);
+  const tag = finalize(t, "tag-new", repo, name, "tag", "1", "", cwd);
+  assert.equal(tag.status, 0, tag.stderr);
+  const reserved = tag.events.find(line => line.startsWith("attempt="))?.split("=")[1];
+  assert.equal(reserved, "1");
+  const lost = finalize(t, "lost", repo, name, "npm", "1", reserved, cwd);
+  assert.equal(lost.status, 1);
+  assert.match(lost.stderr, /Lost npm reply/);
+  assert.deepEqual(lost.events, ["publish"]);
+  const delayed = finalize(t, "npm", repo, name, "npm", "2", reserved, cwd);
+  assert.equal(delayed.status, 0, delayed.stderr);
+  assert(delayed.events.length > 0 && delayed.events.every(e => e.startsWith("wait")));
+  const finish = finalize(t, "github", repo, name, "github", "2", reserved, cwd);
+  assert.equal(finish.status, 0, finish.stderr);
+  assert.deepEqual(finish.events, ["create", "verify", "wait 2000", "verify"]);
+  for (const [attempt, prior] of [["2", reserved], ["2", ""], ["", ""], ["1", ""]]) {
+    const retry = finalize(t, "expired", repo, name, "npm", attempt, prior, cwd);
+    assert.equal(retry.status, 1);
+    assert.match(retry.stderr, /npm publication is unconfirmed/);
+    assert(retry.events.every(e => e.startsWith("wait")));
+    assert.equal(retry.events.at(-1), "wait 180000");
+  }
+});
+
+test("only a new reservation or explicitly skipped npm writer permits a first upload on retry", (t) => {
+  const late = finalize(t, "tag-new", repo, name, "tag", "2");
+  assert.equal(late.status, 0, late.stderr);
+  assert.deepEqual(late.events, ["reserve", "attempt=2", "state=reserved"]);
+  const first = finalize(t, "npm", repo, name, "npm", "2", "2");
+  assert.equal(first.status, 0, first.stderr);
+  assert.deepEqual(first.events, ["publish"]);
+  for (const scenario of ["skipped-job", "skipped-step", "partial", "unknown", "mixed"]) {
+    const retry = finalize(t, scenario, repo, name, "npm", "3", scenario === "skipped-job" ? "" : "1");
+    if (scenario.startsWith("skipped")) {
+      assert.equal(retry.status, 0, retry.stderr);
+      assert.deepEqual(retry.events, ["publish"]);
+    } else {
+      assert.equal(retry.status, 1);
+      assert.match(retry.stderr, /npm publication is unconfirmed/);
+      assert(!retry.events.includes("publish"));
+    }
   }
 });
 
@@ -231,14 +285,15 @@ test("build the unscoped workspace and install its versioned archive offline", (
     scripts: { prepublishOnly: "node build.mjs", prepack: "node check.mjs" },
   }));
   writeFileSync(join(root, "build.mjs"), `import {writeFileSync} from "node:fs";
-    writeFileSync("entry.mjs", "#!/usr/bin/env node\\nexport default true;", {mode: 0o755});`);
+    if (process.env.GH_TOKEN) throw Error("Build inherited the planning token");
+    writeFileSync("entry.mjs", "#!/usr/bin/env node\\nif (process.env.GH_TOKEN) throw Error('Import inherited the planning token');\\nexport default true;", {mode: 0o755});`);
   writeFileSync(join(root, "check.mjs"), `import "./entry.mjs";`);
   const output = join(cwd, "result");
   execFileSync(process.execPath, [
     "--experimental-import-meta-resolve", "--import", new URL("./visibility.fixture.ts", import.meta.url).href,
     join(import.meta.dirname, "package.ts"),
   ], { cwd, timeout: 30000, env: {
-    PATH: process.env.PATH, HOME: cwd, TMPDIR: cwd, SCENARIO: "pack",
+    PATH: process.env.PATH, HOME: cwd, TMPDIR: cwd, SCENARIO: "pack", GH_TOKEN: "planning-fixture",
     GITHUB_REPOSITORY: "uinaf/react-json-logic", GITHUB_SHA: sha, GITHUB_REF: "refs/heads/main", GITHUB_OUTPUT: output,
   } });
   assert.equal(readFileSync(join(cwd, "events"), "utf8"), "run prepublishOnly\nrun prepack\npack --ignore-scripts\n");

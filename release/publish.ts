@@ -174,6 +174,40 @@ export function checkStatement(statement: unknown, repository: string, sha: stri
   });
 }
 
+function skippedPublisher(data: unknown, run: string, attempt: number, sha: string) {
+  record(data);
+  assert(Array.isArray(data.jobs) && data.jobs.length === data.total_count);
+  const writers = data.jobs.filter(job => job.name === "release / npm" || job.name === "npm");
+  if (writers.length !== 1) return false;
+  const [job] = writers;
+  if (String(job.run_id) !== run || job.run_attempt !== attempt || job.head_sha !== sha ||
+    job.status !== "completed" || !Array.isArray(job.steps)) return false;
+  if (job.conclusion === "skipped") return job.steps.length === 0;
+  const steps = job.steps.filter((step: unknown) => {
+    record(step);
+    return step.name === "Publish tested npm archive";
+  });
+  return job.conclusion === "failure" && steps.length === 1 && steps[0].conclusion === "skipped";
+}
+
+function mayPublish(repository: string, sha: string) {
+  const { GITHUB_RUN_ID: run, GITHUB_RUN_ATTEMPT: attempt, RESERVED_ATTEMPT: reserved } = process.env;
+  if (!attempt || !/^[1-9]\d*$/.test(attempt)) return false;
+  if (reserved === attempt) return true;
+  if (!run || !/^[1-9]\d*$/.test(run) || !/^[2-9]$/.test(attempt)) return false;
+  try {
+    for (let n = 1; n < Number(attempt); n++) {
+      const path = `repos/${repository}/actions/runs/${run}/attempts/${n}/jobs?per_page=100`;
+      const jobs = execFileSync("gh", ["api", path], { encoding: "utf8", timeout: 5000 });
+      if (!skippedPublisher(JSON.parse(jobs), run, n, sha)) return false;
+    }
+    return true;
+  } catch (error) {
+    console.warn("Cannot confirm that npm publication was skipped:", error);
+    return false;
+  }
+}
+
 async function run(operation: string) {
   const { repository, sha, name } = target();
   const { PREVIOUS, VERSION, DIGEST } = process.env;
@@ -197,6 +231,8 @@ async function run(operation: string) {
     case "tag": {
       const output = process.env.GITHUB_OUTPUT;
       assert(output);
+      const attempt = process.env.GITHUB_RUN_ATTEMPT;
+      assert(attempt && /^[1-9]\d*$/.test(attempt));
       assert.equal(latest().tag_name, PREVIOUS);
       assert.equal(api(`commits/${sha}`, ".commit.verification.verified"), "true");
       assert.equal(await status(), "publish");
@@ -209,6 +245,7 @@ async function run(operation: string) {
           return;
         }
         gh("api", `repos/${repository}/git/refs`, "-f", `ref=${ref}`, "-f", `sha=${sha}`);
+        appendFileSync(output, `attempt=${attempt}\n`);
       }
       checkTag();
       appendFileSync(output, "state=reserved\n");
@@ -217,14 +254,20 @@ async function run(operation: string) {
     case "npm": {
       checkTag();
       verifyArchive("payload/package.tgz", name, release);
-      if ((await status()) === "publish") {
-        const { GH_TOKEN, ...env } = process.env;
-        execFileSync(
-          "npm",
-          ["publish", "./payload/package.tgz", "--ignore-scripts", "--access", "public", "--provenance"],
-          { stdio: "inherit", env },
-        );
+      if (await status() === "complete") return;
+      if (!mayPublish(repository, sha)) {
+        console.log("Checking the original npm publication without repeating it");
+        await waitForEvidence(180, async () => {
+          if (await status() !== "complete") throw new Pending(`Reconcile ${name}@${VERSION}: npm publication is unconfirmed`);
+        });
+        return;
       }
+      const { GH_TOKEN, ...env } = process.env;
+      execFileSync(
+        "npm",
+        ["publish", "./payload/package.tgz", "--ignore-scripts", "--access", "public", "--provenance"],
+        { stdio: "inherit", env },
+      );
       return;
     }
     case "github": {

@@ -243,6 +243,11 @@ release:
 
 Queue main pushes without cancellation. If publication stops after tagging,
 rerun failed jobs in the original run. An unfinished tag blocks later releases.
+After tag creation, a later attempt can publish only if every earlier attempt
+explicitly skipped the npm job or its publish step. Otherwise the retry waits
+for registry evidence without resending the tarball. If the version stays
+absent, stop. Give a maintainer the original run, artifact ID, digest and tag.
+Check the npm publication history before deciding whether the upload ever started.
 Before creating the GitHub release, [Wax](https://github.com/uinaf/wax)
 downloads the registry tarball and compares it with the tested archive.
 It checks npm's signed provenance against the caller commit and pinned workflow.

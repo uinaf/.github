@@ -75,6 +75,7 @@ if (import.meta.main) {
   const result = await plan("project", repository, previous, sha, "semver", process.env.GITHUB_RUN_ATTEMPT);
   if (result) {
     execFileSync("gh", ["release", "verify", previous, "-R", repository], { stdio: "inherit" });
+    delete process.env.GH_TOKEN;
     const cwd = join("project", directory);
     const path = join(cwd, "package.json");
     const manifest = JSON.parse(readFileSync(path, "utf8"));
