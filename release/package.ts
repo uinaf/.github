@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { digest, stable, target, verifyArchive } from "./publish.ts";
+import { digest, stable, target, verifyArchive } from "./archive.ts";
 
 function commands(name: string, bin: unknown) {
   if (bin === undefined) return;

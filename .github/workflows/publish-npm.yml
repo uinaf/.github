@@ -20,6 +20,7 @@ jobs:
     outputs:
       version: ${{ steps.plan.outputs.version }}
       previous: ${{ steps.plan.outputs.previous }}
+      notes_digest: ${{ steps.plan.outputs.notes_digest }}
       digest: ${{ steps.pack.outputs.digest }}
       id: ${{ steps.upload.outputs.artifact-id }}
     steps:
@@ -86,12 +87,14 @@ jobs:
       - *node
       - *tools
       - id: reserve
-        run: node tools/release/publish.ts tag
+        name: Reserve npm tag
+        run: node tools/scripts/wax.ts reserve-npm
         env: &candidate
           GH_TOKEN: ${{ github.token }}
           SIGNER_SHA: ${{ job.workflow_sha }}
           VERSION: ${{ needs.package.outputs.version }}
           PREVIOUS: ${{ needs.package.outputs.previous }}
+          NOTES_DIGEST: ${{ needs.package.outputs.notes_digest }}
           DIGEST: ${{ needs.package.outputs.digest }}
 
   npm:
@@ -145,12 +148,13 @@ jobs:
   github:
     needs: [package, inspect]
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: write
     steps:
       - *node
       - *tools
       - *payload
-      - run: node tools/release/publish.ts github
+      - name: Finalize npm release
+        run: node tools/scripts/wax.ts finalize-npm
         env: *candidate

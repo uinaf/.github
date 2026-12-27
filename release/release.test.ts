@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { plan as sharedPlan } from "./planner.fixture.ts";
-import { checkStatement, digest, packageTarget, publication, target, verifyArchive } from "./publish.ts";
+import { digest, packageTarget, target, verifyArchive } from "./archive.ts";
 
 test("only the workflow planner accepts uinaf/.github", (t) => {
   const env = process.env;
@@ -106,6 +106,10 @@ function finalize(t: TestContext, scenario: string, repository = repo, packageNa
     PATH: process.env.PATH,
     HOME: cwd,
     SCENARIO: scenario,
+    OPERATION: operation,
+    GITHUB_ACTIONS: "true",
+    GITHUB_WORKFLOW_REF: `${repository}/${packageTarget(repository).workflow}@refs/heads/main`,
+    NOTES_DIGEST: "sha256:" + createHash("sha256").update("## Changes\n\nReleased ✓\n").digest("hex"),
     GITHUB_RUN_ID: "123",
     GH_TOKEN: "fixture",
     GITHUB_RUN_ATTEMPT: attempt,
@@ -120,10 +124,7 @@ function finalize(t: TestContext, scenario: string, repository = repo, packageNa
     VERSION: "2.0.0",
     DIGEST: digest(join(cwd, "payload/package.tgz")),
   };
-  const result = operation === "npm" ? decideNpm(cwd, env) : spawnSync(process.execPath, [
-    "--import", new URL("./visibility.fixture.ts", import.meta.url).href,
-    join(import.meta.dirname, "publish.ts"), operation,
-  ], { cwd, encoding: "utf8", timeout: 10000, env });
+  const result = runNpm(cwd, env);
   const events = readFileSync(join(cwd, "events"), "utf8").split("\n").filter(Boolean);
   return { ...result, events };
 }
@@ -135,6 +136,21 @@ function uploadCommand() {
   assert(workflow && typeof workflow === "object" && "jobs" in workflow && !("env" in workflow));
   const { jobs } = workflow;
   assert(jobs && typeof jobs === "object" && "npm" in jobs);
+  for (const [key, name, command] of [
+    ["tag", "Reserve npm tag", "reserve-npm"], ["github", "Finalize npm release", "finalize-npm"],
+  ]) {
+    const writer: unknown = Reflect.get(jobs, key);
+    assert(writer && typeof writer === "object" && "permissions" in writer && "steps" in writer && Array.isArray(writer.steps));
+    assert.deepEqual(writer.permissions, { contents: "write" });
+    const step = writer.steps.at(-1);
+    assert.equal(step.name, name);
+    assert.equal(step.run, `node tools/scripts/wax.ts ${command}`);
+    assert.equal(step.env.NOTES_DIGEST, "${{ needs.package.outputs.notes_digest }}");
+    if (key === "github") {
+      assert("needs" in writer);
+      assert.deepEqual(writer.needs, ["package", "inspect"]);
+    }
+  }
   const job = jobs.npm;
   assert(job && typeof job === "object" && "steps" in job && "env" in job && Array.isArray(job.steps));
   assert.deepEqual(job.env, { RESERVED_ATTEMPT: "${{ needs.tag.outputs.attempt }}" });
@@ -150,27 +166,33 @@ function uploadCommand() {
   return upload.run.split(" ").slice(1);
 }
 
-function decideNpm(cwd: string, env: NodeJS.ProcessEnv) {
+function runNpm(cwd: string, env: NodeJS.ProcessEnv) {
   const wax = process.env.WAX_PREVIEW;
   assert(wax, "Missing verified Wax preview binary");
   for (const program of ["gh", "curl", "sleep", "npm"]) {
-    const fixture = program === "gh" ? "./planner-gh.fixture.ts" : "./npm.fixture.ts";
+    const fixture = program === "gh" && env.OPERATION === "npm" ? "./planner-gh.fixture.ts" : "./npm.fixture.ts";
     copyFileSync(new URL(fixture, import.meta.url), join(cwd, program));
     chmodSync(join(cwd, program), 0o755);
   }
-  const output = join(cwd, "output");
-  writeFileSync(output, "existing=1\n");
+  const output = join(cwd, env.OPERATION === "tag" ? "events" : "output");
+  if (env.OPERATION !== "tag") writeFileSync(output, "existing=1\n");
   const PATH = `${cwd}:${process.env.PATH}`;
-  const wrapper = process.env.WAX_ARCHIVE && env.SCENARIO === "transient";
-  const args = wrapper ? [join(import.meta.dirname, "../scripts/wax.ts"), "decide-npm"] : ["decide-npm"];
+  const wrapper = process.env.WAX_ARCHIVE && ["transient", "tag-new", "github"].includes(env.SCENARIO ?? "");
+  const command = env.OPERATION === "tag" ? "reserve-npm" : env.OPERATION === "github" ? "finalize-npm" : "decide-npm";
+  const args = wrapper ? [join(import.meta.dirname, "../scripts/wax.ts"), command] : [command];
   const result = spawnSync(wrapper ? process.execPath : wax, args, {
     cwd, encoding: "utf8", timeout: 15000, env: {
       ...env, PATH, GITHUB_OUTPUT: output, BASE: `v${env.VERSION}`, BASE_SHA: env.GITHUB_SHA,
+      INSTALL_FIXTURE: new URL("./planner-gh.fixture.ts", import.meta.url).href,
       WAX_ARCHIVE: process.env.WAX_ARCHIVE,
     },
   });
   assert(result.stdout, result.stderr);
   const { state } = JSON.parse(result.stdout);
+  if (env.OPERATION !== "npm") {
+    assert.equal(result.status, ["complete", "reserved", "superseded"].includes(state) ? 0 : 1, result.stderr);
+    return result;
+  }
   const success = state === "eligible" || state === "complete";
   assert.equal(result.status, success ? 0 : 1, result.stderr);
   assert.equal(readFileSync(output, "utf8"), "existing=1\n" + (success ? `state=${state}\n` : ""));
@@ -180,16 +202,41 @@ function decideNpm(cwd: string, env: NodeJS.ProcessEnv) {
   });
 }
 
-test("stop before reserving a superseded version but keep a previously reserved tag", (t) => {
+test("stop before reserving a superseded version and reconcile an existing tag", npmTest, (t) => {
   for (const [scenario, expected] of [
     ["tag-new", ["reserve", "attempt=1", "state=reserved"]],
     ["tag-race", ["main advanced", "reserve", "attempt=1", "state=reserved"]],
     ["tag-moved", ["state=superseded"]],
-    ["tag-existing", ["state=reserved"]],
+    ["tag-stale", ["reserve", "wait 2000", "attempt=1", "state=reserved"]],
   ] as const) {
     const result = finalize(t, scenario, repo, name, "tag");
-    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.status, 0, `${scenario}: ${result.stdout} ${result.stderr} ${result.events}`);
     assert.deepEqual(result.events, expected);
+  }
+  const existing = finalize(t, "tag-existing", repo, name, "tag", "2", "");
+  assert.equal(JSON.parse(existing.stdout).state, "reconcile");
+  assert.deepEqual(existing.events, []);
+});
+
+test("unsigned commits and altered planner notes stop before any write", npmTest, (t) => {
+  const unsigned = finalize(t, "tag-unsigned", repo, name, "tag");
+  assert.equal(JSON.parse(unsigned.stdout).state, "conflict");
+  assert.deepEqual(unsigned.events, []);
+  const cwd = payload(t, name);
+  writeFileSync(join(cwd, "payload/notes.md"), "different\n");
+  const changed = finalize(t, "github", repo, name, "github", "1", "1", cwd);
+  assert.equal(JSON.parse(changed.stdout).state, "conflict");
+  assert.deepEqual(changed.events, []);
+});
+
+test("a lost GitHub response never repeats the tag or release write", npmTest, (t) => {
+  for (const [operation, scenario, event] of [["tag", "tag-lost", "reserve"], ["github", "lost-write", "create"]]) {
+    const first = finalize(t, scenario, repo, name, operation);
+    assert.equal(first.status, 1);
+    assert.deepEqual(first.events, [event]);
+    const retry = finalize(t, scenario, repo, name, operation, "2");
+    assert.equal(JSON.parse(retry.stdout).state, "reconcile");
+    assert.deepEqual(retry.events.filter(e => !e.startsWith("wait")), []);
   }
 });
 
@@ -271,7 +318,7 @@ test("publish the tested tarball once and reject mismatched registry bytes", npm
   assert.equal(uncertain.events.at(-1), "wait 180000");
 });
 
-test("only uinaf/react-json-logic publishes the unscoped workspace package through CI", (t) => {
+test("only uinaf/react-json-logic publishes the unscoped workspace package through CI", npmTest, (t) => {
   const repository = "uinaf/react-json-logic";
   assert.deepEqual(packageTarget(repository), {
     name: "react-json-logic",
@@ -294,12 +341,12 @@ test("only uinaf/react-json-logic publishes the unscoped workspace package throu
   ]) {
     const mismatch = finalize(t, "workspace", source, pkg);
     assert.equal(mismatch.status, 1);
-    assert.match(mismatch.stderr, /Unexpected archive package name/);
+    assert.equal(JSON.parse(mismatch.stdout).state, "conflict");
     assert.deepEqual(mismatch.events, []);
   }
 });
 
-test("npm takes 76 seconds to expose the version", (t) => {
+test("npm takes 76 seconds to expose the version", npmTest, (t) => {
   const result = finalize(t, "npm");
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(
@@ -308,60 +355,74 @@ test("npm takes 76 seconds to expose the version", (t) => {
   );
 });
 
-test("GitHub publishes before the release attestation appears", (t) => {
+test("GitHub publishes before the release attestation appears", npmTest, (t) => {
   const result = finalize(t, "github");
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(result.events, ["create", "verify", "wait 2000", "verify"]);
 });
 
-test("missing npm evidence eventually stops without writing", (t) => {
+test("missing npm evidence eventually stops without writing", npmTest, (t) => {
   const result = finalize(t, "expired");
   assert.equal(result.status, 1);
-  assert.match(result.stderr, /Waiting for npm publication/);
+  assert.equal(JSON.parse(result.stdout).state, "reconcile");
   assert(result.events.every((e) => e.startsWith("wait")));
   assert.equal(result.events.at(-1), "wait 180000");
 });
 
-test("missing GitHub evidence stops after one release write", (t) => {
+test("missing GitHub evidence stops after one release write", npmTest, (t) => {
   const result = finalize(t, "missing");
   assert.equal(result.status, 1);
-  assert.match(result.stderr, /Waiting for v2.0.0 release attestation/);
+  assert.equal(JSON.parse(result.stdout).state, "reconcile");
   assert.equal(result.events.filter((e) => e === "create").length, 1);
   assert.deepEqual(result.events.slice(-2), ["wait 60000", "verify"]);
 });
 
-test("a stale latest pointer after creation only retries reads", (t) => {
+test("a stale latest pointer after creation only retries reads", npmTest, (t) => {
   const result = finalize(t, "latest");
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(result.events, ["create", "wait 2000", "verify"]);
 });
 
-test("an already complete release needs no writes or waits", (t) => {
+test("wait for GitHub to lock the published release without recreating it", npmTest, (t) => {
+  const result = finalize(t, "locking");
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(result.events, ["create", "wait 2000", "verify"]);
+});
+
+test("an already complete release needs no writes or waits", npmTest, (t) => {
   const result = finalize(t, "complete");
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(result.events, ["verify"]);
 });
 
+test("an existing draft blocks a second release even if latest is stale", npmTest, (t) => {
+  const result = finalize(t, "draft");
+  assert.equal(JSON.parse(result.stdout).state, "reconcile");
+  assert(result.events.every(e => e.startsWith("wait")));
+  assert.equal(result.events.at(-1), "wait 60000");
+});
+
 for (const scenario of ["notes", "notes-retry", "notes-delayed"]) {
-  test(`reject a missing final newline in GitHub notes (${scenario})`, (t) => {
+  test(`reject a missing final newline in GitHub notes (${scenario})`, npmTest, (t) => {
     const result = finalize(t, scenario);
     assert.equal(result.status, 1, result.stderr);
-    assert.match(result.stderr, /Release notes changed/);
+    assert.equal(JSON.parse(result.stdout).state, "conflict");
     assert.deepEqual(result.events, scenario === "notes-retry" ? [] :
       scenario === "notes-delayed" ? ["create", "verify", "wait 2000"] : ["create"]);
   });
 }
 
 for (const [scenario, message] of Object.entries({
-  digest: "Archive mismatch",
-  mutable: "Release is mutable",
+  digest: "conflict",
+  mutable: "conflict",
   signer: "Wrong signer",
   signature: "Invalid release signature",
 })) {
-  test(`stop immediately on a ${scenario} mismatch`, (t) => {
+  test(`stop immediately on a ${scenario} mismatch`, npmTest, (t) => {
     const result = finalize(t, scenario);
     assert.equal(result.status, 1);
-    assert(result.stderr.includes(message), result.stderr);
+    if (message === "conflict") assert.equal(JSON.parse(result.stdout).state, message);
+    else assert(result.stderr.includes(message), result.stderr);
     assert.deepEqual(result.events, scenario === "signature" ? ["create", "verify"] : []);
   });
 }
@@ -414,7 +475,7 @@ test("build the unscoped workspace and install its versioned archive offline", (
   const notes = "## 1.0.1\n";
   writeFileSync(join(cwd, "notes.md"), notes);
   const pack = () => execFileSync(process.execPath, [
-    "--experimental-import-meta-resolve", "--import", new URL("./visibility.fixture.ts", import.meta.url).href,
+    "--experimental-import-meta-resolve", "--import", new URL("./pack.fixture.ts", import.meta.url).href,
     join(import.meta.dirname, "package.ts"),
   ], { cwd, timeout: 30000, stdio: "pipe", env: {
     PATH: process.env.PATH, HOME: cwd, TMPDIR: cwd, SCENARIO: "pack", GH_TOKEN: "planning-fixture",
@@ -603,28 +664,17 @@ test("plan from protected history even when main advances", async (t) => {
   await assert.rejects(plan(dir, repo, "main", fix), /stable tag/);
 });
 
-test("only publish missing versions from the expected baseline", () => {
-  const registry = (latest: string, versions = {}) => ({ "dist-tags": { latest }, versions });
-  const integrity = "sha512-" + Buffer.from(candidate.DIGEST, "hex").toString("base64");
-  const versions = { "1.0.1": { dist: { integrity } } };
-  assert.equal(publication(registry("1.0.0"), candidate), "publish");
-  assert.equal(publication(registry("1.0.1", versions), candidate), "complete");
-  assert.throws(() => publication(registry("1.0.2"), candidate), /baseline/);
-  assert.throws(() => publication(registry("1.0.2", versions), candidate), /latest/);
-  assert.throws(() => publication(registry("1.0.1", versions), { ...candidate, DIGEST: "ff" }), /mismatch/);
-  assert.throws(() => publication({}, candidate));
-  for (const VERSION of ["1.0.0", "0.99.99", "01.2.3", "1.0.1-beta", "9007199254740992.0.0"]) {
-    assert.throws(() => publication(registry("1.0.0"), { ...candidate, VERSION }));
+test("only publish missing versions from the expected baseline", npmTest, (t) => {
+  for (const scenario of ["tag-baseline", "tag-published", "tag-malformed"]) {
+    const result = finalize(t, scenario, repo, name, "tag");
+    assert.equal(result.status, 1);
+    assert.deepEqual(result.events, []);
   }
-  assert.equal(
-    publication(registry("1.9.9"), { ...candidate, PREVIOUS: "v1.9.9", VERSION: "1.10.0" }),
-    "publish",
-  );
 });
 
 test("writers load without installed dependencies", (t) => {
   const dir = scratch(t);
-  for (const file of ["publish.ts", "package.ts", "../scripts/wax.ts"]) {
+  for (const file of ["archive.ts", "package.ts", "../scripts/wax.ts"]) {
     const script = new URL(file, import.meta.url);
     const name = file.split("/").at(-1);
     assert(name);
@@ -736,25 +786,13 @@ test("only known package commands run, offline, with the stamped version and rea
   await assert.rejects(smoke(dir, agent, undefined, lint), /package/);
 });
 
-test("bind npm provenance to the caller workflow, commit and archive", () => {
-  const workflow = {
-    repository: `https://github.com/${repo}`,
-    ref: "refs/heads/main",
-    path: ".github/workflows/release.yml",
-  };
-  const buildDefinition = {
-    externalParameters: { workflow },
-    resolvedDependencies: [{ digest: { gitCommit: "source" } }],
-  };
-  const subject = [{ digest: { sha512: candidate.DIGEST } }];
-  const data = { subject, predicate: { buildDefinition } };
-  checkStatement(data, repo, "source", candidate.DIGEST);
-  assert.throws(() => checkStatement(data, repo, "different", candidate.DIGEST));
-  assert.throws(() => checkStatement(data, "example/other", "source", candidate.DIGEST));
-  assert.throws(() => checkStatement(data, repo, "source", "other"));
-  workflow.path = ".github/workflows/ci.yml";
-  assert.throws(() => checkStatement(data, repo, "source", candidate.DIGEST));
-  workflow.path = ".github/workflows/release.yml";
-  workflow.repository = "https://github.com/uinaf/react-json-logic";
-  assert.throws(() => checkStatement(data, "uinaf/react-json-logic", "source", candidate.DIGEST));
+test("bind npm provenance to the caller workflow, commit and archive", npmTest, (t) => {
+  for (const scenario of ["wrong-source", "wrong-repo", "wrong-path", "wrong-archive"]) {
+    const result = finalize(t, scenario);
+    assert.equal(JSON.parse(result.stdout).state, "conflict");
+    assert.deepEqual(result.events, []);
+  }
+  const legacy = finalize(t, "wrong-path", "uinaf/react-json-logic", "react-json-logic");
+  assert.equal(JSON.parse(legacy.stdout).state, "conflict");
+  assert.deepEqual(legacy.events, []);
 });

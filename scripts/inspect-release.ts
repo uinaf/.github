@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { appendFileSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { backoffSeconds, missingAttestation } from "../release/publish.ts";
+import { backoffSeconds, missingAttestation } from "../release/evidence.ts";
 
 function gh(...args: string[]) {
   return execFileSync("gh", args, { encoding: "utf8", timeout: 60_000, killSignal: "SIGKILL" });

@@ -258,12 +258,14 @@ release:
   uses: uinaf/.github/.github/workflows/publish-npm.yml@<sha>
 ```
 
-Queue main pushes without cancellation. If publication stops after tagging,
+Queue main pushes without cancellation. Keep the step names `Reserve npm tag`,
+`Publish tested npm archive` and `Finalize npm release`. Wax uses them to
+check which writers skipped on earlier attempts. If publication stops after tagging,
 rerun failed jobs in the original run. An unfinished tag blocks later releases.
 Wax permits the first upload when the tag job creates the tag in this attempt.
 Attempts 2–9 can reuse an earlier reservation from the same run only if
 public job history shows that every earlier attempt skipped the npm job
-or its `Publish tested npm archive` step. Keep that step name unchanged.
+or its `Publish tested npm archive` step.
 If the reservation or history is missing, Wax waits for registry evidence
 without resending the tarball. The same rule applies to attempts 10 and up
 when the tag already exists. If the version stays
@@ -272,7 +274,8 @@ Check the npm publication history before deciding whether the upload ever starte
 Before creating the GitHub release, [Wax](https://github.com/uinaf/wax)
 downloads the registry tarball and compares it with the tested archive.
 It checks npm's signed provenance against the caller commit and pinned workflow.
-On every attempt, the publisher checks that the GitHub release body matches the original notes exactly.
+`finalize-npm` checks the planner’s notes digest before writing. It compares
+the immutable GitHub release body with the original notes on every attempt.
 If the pinned inspector cannot finish, preserve the original artifact and
 release notes. Check the tag target against the run commit. Run a verified
 [`inspect-npm`](https://github.com/uinaf/wax#readme) with that artifact
