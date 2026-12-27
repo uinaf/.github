@@ -178,6 +178,7 @@ for (const scenario of ["notes", "notes-retry", "notes-delayed"]) {
 
 for (const [scenario, message] of Object.entries({
   digest: "Archive mismatch",
+  mutable: "Release is mutable",
   signer: "Wrong signer",
   signature: "Invalid release signature",
 })) {

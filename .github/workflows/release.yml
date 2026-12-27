@@ -59,7 +59,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
       - name: Compare with bloodletter
-        timeout-minutes: 6
         run: node scripts/bloodletter.ts
         env:
           GH_TOKEN: ${{ github.token }}

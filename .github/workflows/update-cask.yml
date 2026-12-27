@@ -90,8 +90,6 @@ jobs:
   write:
     needs: [prepare, audit]
     if: needs.prepare.outputs.state == 'changed'
-    outputs:
-      oid: ${{ steps.commit.outputs.pushed-oid }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     environment:
@@ -151,7 +149,6 @@ jobs:
         env:
           BASE: ${{ needs.prepare.outputs.base }}
           PROPOSAL: ${{ needs.prepare.outputs.proposal }}
-          TAP_OID: ${{ needs.prepare.outputs.state == 'current' && needs.prepare.outputs.base || needs.write.outputs.oid }}
       - run: brew trust --cask uinaf/tap/slopwake
       - id: install
         run: brew install --cask uinaf/tap/slopwake

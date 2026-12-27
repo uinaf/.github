@@ -81,7 +81,7 @@ mock.method(childProcess, "execFileSync", (program: string, args: string[], opti
       const changed = scenario === "notes" || scenario === "notes-retry" || (scenario === "notes-delayed" && verified);
       const body = "## Changes\n\nReleased ✓\n";
       return JSON.stringify({
-        immutable: true,
+        immutable: scenario !== "mutable",
         tag_name: created && (scenario !== "latest" || elapsed > 0) ? "v2.0.0" : "v1.0.7",
         body: changed ? body.trimEnd() : body,
       });

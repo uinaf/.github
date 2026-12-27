@@ -10,7 +10,7 @@ import { apply, check, isLatest, prepare, readback, verifySigned, verifyTap } fr
 const sha = "a".repeat(40);
 const version = "1.2.3";
 const file = "Casks/slopwake.rb";
-const bytes = Buffer.from("synthetic proposal\n");
+const bytes = Buffer.from('cask "slopwake" do\n  version "1.2.3"\nend\n');
 
 function scratch(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), "cask-test-"));
@@ -76,11 +76,22 @@ test("a delayed latest pointer waits, a newer tag skips, and missing evidence fa
 test("stale releases skip preparation; current and changed casks supply exact bytes for audit", (t) => {
   const root = scratch(t);
   mkdirSync(join(root, "homebrew-tap/Casks"), { recursive: true });
-  const current = Buffer.from("current cask\n");
+  const current = Buffer.from('cask "slopwake" do\n  version "1.2.3"\n  name "slopwake"\nend\n');
   writeFileSync(join(root, "homebrew-tap", file), current);
   mkdirSync(join(root, "signed"));
   const plan = fixture(join(root, "signed"));
   const dirs = new Set<string>();
+  const newer = join(root, "homebrew-tap", file);
+  writeFileSync(newer, current.toString().replace(version, "2.0.0"));
+  assert.throws(() => prepare(version, sha, join(root, "newer"), {
+    latest: () => `v${version}`,
+    install() {},
+    bloodletter(cwd, ...args) {
+      if (args[0] === "verify") writeFileSync(join(cwd, "verified.json"), plan);
+    },
+    run: () => sha,
+  }, root), /Unexpected cask version/);
+  writeFileSync(newer, current);
   for (const state of ["stale", "current", "changed"]) {
     let installed = "";
     const commands: string[] = [];
@@ -116,24 +127,18 @@ test("stale releases skip preparation; current and changed casks supply exact by
   }
 });
 
-test("smoke requires the audited bytes at the expected tap commit", (t) => {
+test("smoke requires the audited cask bytes even when unrelated files change", (t) => {
   const root = scratch(t);
   mkdirSync(join(root, "Casks"));
   const path = join(root, file);
   writeFileSync(path, bytes);
-  const git = (...args: string[]) => execFileSync("git", ["-C", root, ...args], { encoding: "utf8" }).trim();
-  git("init", "-q");
-  git("add", file);
-  git("-c", "user.name=Fixture", "-c", "user.email=test@example.org", "-c", "commit.gpgsign=false", "commit", "-qm", "fixture");
-  const head = git("rev-parse", "HEAD");
-  verifyTap(root, head, bytes);
-  assert.throws(() => verifyTap(root, sha, bytes), /Tap changed/);
-  writeFileSync(path, bytes.toString().trimEnd());
-  assert.throws(() => verifyTap(root, head, bytes), /Cask changed/);
-  rmSync(path);
   writeFileSync(join(root, "other.rb"), bytes);
+  verifyTap(root, bytes);
+  writeFileSync(path, bytes.toString().trimEnd());
+  assert.throws(() => verifyTap(root, bytes), /Cask changed/);
+  rmSync(path);
   symlinkSync("../other.rb", path);
-  assert.throws(() => verifyTap(root, head, bytes), assert.AssertionError);
+  assert.throws(() => verifyTap(root, bytes), assert.AssertionError);
 });
 
 test("audit and stage require the same base and exact proposal", (t) => {

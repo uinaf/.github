@@ -112,7 +112,8 @@ in the caller's `release.yml`. The check expects an immutable GitHub release
 with a lightweight tag and `sha256sum` output for every archive.
 
 After verification, [bloodletter](https://github.com/uinaf/bloodletter) independently
-checks the release from the expected filenames and source. The required comparison
+checks the release from the expected filenames and source. Set `require-bloodletter: true`
+to stop downstream jobs if the comparison fails. The default is a warning. The comparison
 supports the archive and checksum names [accepted by the publisher](#publish-cli-archives). The workflow
 checks the [pinned archive](scripts/bloodletter.ts) and its provenance before use.
 
