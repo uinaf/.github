@@ -27,6 +27,15 @@ uses: uinaf/.github/.github/actions/scan@<sha> # vX.Y.Z
   a default that alters caller behavior ships as a major (`feat!:` or a
   `BREAKING CHANGE` footer). Majors need a human merge in each caller.
 
+## Check container tags
+
+Call [inspect-ghcr](.github/workflows/inspect-ghcr.yml) after pushing an image
+and before pinning its digest. Grant `contents: read` and `packages: read`.
+Pass the organization’s `package` name, the build’s `digest` and the expected
+`tags`, one per line. Include a build-specific tag. Set `platform` to
+`linux/arm64` or `linux/amd64`. The check reads GitHub package metadata and
+the image configuration by digest. It does not run the image or verify deployment.
+
 ## Publish CLI archives
 
 For a CLI with an existing immutable release, call [plan-cli.yml](.github/workflows/plan-cli.yml)

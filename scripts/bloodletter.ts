@@ -6,10 +6,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const repo = "uinaf/bloodletter";
-const version = "0.8.2";
-const commit = "b74b03c2d103f3069308a2671ecbb1d32f1d3261";
+const version = "0.9.0";
+const commit = "87a39825effe3026ea633a1139b3b59d42ddcc6d";
 const archive = `bloodletter-${version}-linux-x64.tar.gz`;
-const digest = "21a7ab1af29f9ceffd2b4a37e3378b4fa4c5c6961f7369f5bfe5a6760e868bea";
+const digest = "329bf62ec76caaf97520dc538c5180a3d9f4fe1a2e05ac66993b94d72b5d852a";
 
 export function verifyArchive(bytes: Buffer) {
   assert.equal(createHash("sha256").update(bytes).digest("hex"), digest, "Unexpected bloodletter archive");
@@ -38,11 +38,32 @@ export function install(cwd: string) {
   run("tar", "-xzf", archive, "bloodletter");
 }
 
+export function containerArgs(env: NodeJS.ProcessEnv) {
+  const { GITHUB_REPOSITORY_OWNER: owner, PACKAGE: name, DIGEST, TAGS } = env;
+  assert(owner && name && DIGEST && TAGS);
+  const tags = TAGS.replace(/\r?\n$/, "").split(/\r?\n/);
+  assert(tags.every(tag => tag.length > 0), "Missing container tag");
+  return ["inspect-ghcr", `${owner}/${name}`, DIGEST, ...tags];
+}
+
+export function verifyPlatform(image: string, platform: string, read = (ref: string) =>
+  execFileSync("docker", ["buildx", "imagetools", "inspect", ref, "--format", "{{json .Image}}"],
+    { encoding: "utf8", timeout: 90_000 })) {
+  assert.match(platform, /^linux\/(arm64|amd64)$/);
+  const configs = JSON.parse(read(image));
+  const config = configs[platform] ?? configs;
+  assert.equal(`${config.os}/${config.architecture}`, platform, "Wrong image platform");
+}
+
 if (import.meta.main) {
   const cwd = mkdtempSync(join(tmpdir(), "bloodletter-"));
   try {
     install(cwd);
-    if (process.argv[2] === "inspect-npm") {
+    if (process.argv[2] === "inspect-ghcr") {
+      const args = containerArgs(process.env);
+      execFileSync(join(cwd, "bloodletter"), args, { stdio: "inherit", timeout: 360_000 });
+      verifyPlatform(`ghcr.io/${args[1]}@${args[2]}`, process.env.PLATFORM ?? "");
+    } else if (process.argv[2] === "inspect-npm") {
       execFileSync(join(cwd, "bloodletter"), ["inspect-npm"], { stdio: "inherit" });
     } else {
       assert.equal(process.argv.length, 2);

@@ -41,16 +41,16 @@ jobs:
       attestations: read
       contents: write
     env:
-      ARCHIVE: bloodletter-0.8.2-linux-x64.tar.gz
+      ARCHIVE: bloodletter-0.9.0-linux-x64.tar.gz
       GH_REPO: uinaf/bloodletter
     steps:
-      - run: gh release download v0.8.2 --pattern "$ARCHIVE"
+      - run: gh release download v0.9.0 --pattern "$ARCHIVE"
         env: &auth
           GH_TOKEN: ${{ github.token }}
-      - run: sha256sum --check <<< '21a7ab1af29f9ceffd2b4a37e3378b4fa4c5c6961f7369f5bfe5a6760e868bea  bloodletter-0.8.2-linux-x64.tar.gz'
-      - run: gh release verify-asset v0.8.2 "$ARCHIVE"
+      - run: sha256sum --check <<< '329bf62ec76caaf97520dc538c5180a3d9f4fe1a2e05ac66993b94d72b5d852a  bloodletter-0.9.0-linux-x64.tar.gz'
+      - run: gh release verify-asset v0.9.0 "$ARCHIVE"
         env: *auth
-      - run: gh attestation verify "$ARCHIVE" -R "$GH_REPO" --source-ref refs/heads/main --source-digest b74b03c2d103f3069308a2671ecbb1d32f1d3261 --signer-workflow uinaf/bloodletter/.github/workflows/release.yml
+      - run: gh attestation verify "$ARCHIVE" -R "$GH_REPO" --source-ref refs/heads/main --source-digest 87a39825effe3026ea633a1139b3b59d42ddcc6d --signer-workflow uinaf/bloodletter/.github/workflows/release.yml
         env: *auth
       - run: tar -xzf "$ARCHIVE" bloodletter
       - run: test "$ARTIFACT_ID" -gt 0

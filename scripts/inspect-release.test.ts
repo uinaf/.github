@@ -5,7 +5,30 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { inspect } from "./inspect-release.ts";
-import { comparePlans, verifyArchive } from "./bloodletter.ts";
+import { comparePlans, containerArgs, verifyArchive, verifyPlatform } from "./bloodletter.ts";
+
+test("check the config for a single manifest or a platform in an image index", () => {
+  const image = `ghcr.io/example/tool@sha256:${"a".repeat(64)}`;
+  const arm = { os: "linux", architecture: "arm64" };
+  for (const config of [arm, { "linux/arm64": arm }]) {
+    verifyPlatform(image, "linux/arm64", ref => {
+      assert.equal(ref, image);
+      return JSON.stringify(config);
+    });
+  }
+  for (const config of [{}, { "linux/amd64": arm }, { "linux/arm64": { ...arm, architecture: "amd64" } }]) {
+    assert.throws(() => verifyPlatform(image, "linux/arm64", () => JSON.stringify(config)), /Wrong image platform/);
+  }
+});
+
+test("container inspection preserves tag boundaries and requires every named tag", () => {
+  const env = { GITHUB_REPOSITORY_OWNER: "example", PACKAGE: "tool", DIGEST: `sha256:${"a".repeat(64)}`, TAGS: "1.2.3\r\nsha-abc\r\n" };
+  assert.deepEqual(containerArgs(env), ["inspect-ghcr", "example/tool", env.DIGEST, "1.2.3", "sha-abc"]);
+  for (const TAGS of ["", "\n", "1.2.3\n\n", "\nsha-abc"]) {
+    assert.throws(() => containerArgs({ ...env, TAGS }), assert.AssertionError);
+  }
+  assert.throws(() => containerArgs({ ...env, DIGEST: "" }), assert.AssertionError);
+});
 
 test("independent plans may reorder assets but must agree on source, names and digests", () => {
   const assets = [{ name: "a", digest: "one" }, { name: "b", digest: "two" }];
