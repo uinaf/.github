@@ -7,7 +7,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { comparePlans, install } from "./wax.ts";
-import { backoffSeconds } from "../release/publish.ts";
+import { backoffSeconds } from "../release/evidence.ts";
 
 const repo = "uinaf/slopwake";
 const tap = "homebrew-tap";
