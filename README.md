@@ -260,10 +260,13 @@ release:
 
 Queue main pushes without cancellation. If publication stops after tagging,
 rerun failed jobs in the original run. An unfinished tag blocks later releases.
-After tag creation, attempts 2–9 can publish only if public job history shows
-that every earlier attempt skipped the npm job or its publish step.
-From attempt 10, or if history is unavailable, the retry only waits
-for registry evidence without resending the tarball. If the version stays
+Wax permits the first upload when the tag job creates the tag in this attempt.
+Attempts 2–9 can reuse an earlier reservation from the same run only if
+public job history shows that every earlier attempt skipped the npm job
+or its `Publish tested npm archive` step. Keep that step name unchanged.
+If the reservation or history is missing, Wax waits for registry evidence
+without resending the tarball. The same rule applies to attempts 10 and up
+when the tag already exists. If the version stays
 absent, stop. Give a maintainer the original run, artifact ID, digest and tag.
 Check the npm publication history before deciding whether the upload ever started.
 Before creating the GitHub release, [Wax](https://github.com/uinaf/wax)
