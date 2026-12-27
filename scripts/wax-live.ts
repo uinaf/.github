@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { inspect } from "./inspect-release.ts";
-import { comparePlans, install } from "./bloodletter.ts";
+import { comparePlans, install } from "./wax.ts";
 
 const cwd = mkdtempSync(join(tmpdir(), "release-check-"));
 const source = {
@@ -18,7 +18,7 @@ const source = {
 };
 
 function check(args: string[], env: NodeJS.ProcessEnv, success: boolean) {
-  const result = spawnSync(process.execPath, [join(import.meta.dirname, "bloodletter.ts"), ...args], {
+  const result = spawnSync(process.execPath, [join(import.meta.dirname, "wax.ts"), ...args], {
     cwd, env, encoding: "utf8", timeout: 240_000,
   });
   if (result.error) throw result.error;
@@ -46,7 +46,7 @@ try {
   const payload = join(cwd, "payload");
   execFileSync("gh", ["release", "download", source.TAG, "-R", source.GITHUB_REPOSITORY, "--dir", "input"],
     { cwd: payload, timeout: 60_000 });
-  execFileSync("../bloodletter", ["prepare", source.GITHUB_REPOSITORY, source.TAG, source.GITHUB_SHA,
+  execFileSync("../wax", ["prepare", source.GITHUB_REPOSITORY, source.TAG, source.GITHUB_SHA,
     source.CHECKSUMS, source.ARCHIVES], { cwd: payload, timeout: 30_000 });
   comparePlans(readFileSync(join(payload, "verified.json"), "utf8"), verified);
 

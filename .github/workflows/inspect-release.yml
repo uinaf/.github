@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       require-bloodletter:
-        description: Fail inspection unless Bloodletter confirms the same release plan
+        description: Fail inspection unless Wax confirms the same release plan
         type: boolean
         default: false
       tag:
@@ -45,13 +45,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/inspect-release.ts
-      - name: Compare with bloodletter
+      - name: Compare with Wax
         id: compare
         timeout-minutes: 6
         continue-on-error: ${{ !inputs.require-bloodletter }}
         env:
           GH_TOKEN: ${{ github.token }}
           VERIFIED_PLAN: ${{ steps.inspect.outputs.plan }}
-        run: node scripts/bloodletter.ts
+        run: node scripts/wax.ts
       - if: steps.compare.outcome == 'failure' && !inputs.require-bloodletter
-        run: echo "::warning::Bloodletter could not confirm the release. Check the comparison log."
+        run: echo "::warning::Wax could not confirm the release. Check the comparison log."

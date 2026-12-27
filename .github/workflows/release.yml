@@ -58,8 +58,8 @@ jobs:
         run: node scripts/inspect-release.ts
         env:
           GH_TOKEN: ${{ github.token }}
-      - name: Compare with bloodletter
-        run: node scripts/bloodletter.ts
+      - name: Compare with Wax
+        run: node scripts/wax.ts
         env:
           GH_TOKEN: ${{ github.token }}
           VERIFIED_PLAN: ${{ steps.inspect.outputs.plan }}

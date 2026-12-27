@@ -122,7 +122,7 @@ jobs:
           sparse-checkout: scripts
           persist-credentials: false
       - *payload
-      - run: node tools/scripts/bloodletter.ts inspect-npm
+      - run: node tools/scripts/wax.ts inspect-npm
         env: *candidate
 
   github:

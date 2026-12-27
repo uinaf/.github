@@ -86,7 +86,7 @@ test("stale releases skip preparation; current and changed casks supply exact by
   assert.throws(() => prepare(version, sha, join(root, "newer"), {
     latest: () => `v${version}`,
     install() {},
-    bloodletter(cwd, ...args) {
+    wax(cwd, ...args) {
       if (args[0] === "verify") writeFileSync(join(cwd, "verified.json"), plan);
     },
     run: () => sha,
@@ -103,7 +103,7 @@ test("stale releases skip preparation; current and changed casks supply exact by
         dirs.add(cwd);
         installed = cwd;
       },
-      bloodletter(cwd, ...args) {
+      wax(cwd, ...args) {
         assert.equal(cwd, installed);
         commands.push(args[0]);
         if (args[0] === "verify") {

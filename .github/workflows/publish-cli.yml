@@ -41,18 +41,18 @@ jobs:
       attestations: read
       contents: write
     env:
-      ARCHIVE: bloodletter-0.9.1-linux-x64.tar.gz
-      GH_REPO: uinaf/bloodletter
+      ARCHIVE: wax-0.10.0-linux-x64.tar.gz
+      GH_REPO: uinaf/wax
     steps:
-      - run: gh release download v0.9.1 --pattern "$ARCHIVE"
+      - run: gh release download v0.10.0 --pattern "$ARCHIVE"
         env: &auth
           GH_TOKEN: ${{ github.token }}
-      - run: sha256sum --check <<< 'b3bbffd7ddaa55dd1ac9799077e8cc80a03488b309a1bc2e618f8a2a1eadef28  bloodletter-0.9.1-linux-x64.tar.gz'
-      - run: gh release verify-asset v0.9.1 "$ARCHIVE"
+      - run: sha256sum --check <<< '722d15a5f210f6c1b081f2614a01c1ec5bd0abbb815d6749b15cf2779a3ef107  wax-0.10.0-linux-x64.tar.gz'
+      - run: gh release verify-asset v0.10.0 "$ARCHIVE"
         env: *auth
-      - run: gh attestation verify "$ARCHIVE" -R "$GH_REPO" --source-ref refs/heads/main --source-digest 7b78248b26e52123ce6e27a9db501eb6e8af68fd --signer-workflow uinaf/bloodletter/.github/workflows/release.yml
+      - run: gh attestation verify "$ARCHIVE" -R "$GH_REPO" --source-ref refs/heads/main --source-digest cfeb2326a198d30c746c6ecf63d3e640b0fdd064 --signer-workflow uinaf/wax/.github/workflows/release.yml
         env: *auth
-      - run: tar -xzf "$ARCHIVE" bloodletter
+      - run: tar -xzf "$ARCHIVE" wax
       - run: test "$ARTIFACT_ID" -gt 0
         env:
           ARTIFACT_ID: ${{ inputs.artifact-id }}
@@ -80,14 +80,14 @@ jobs:
           TAG: ${{ inputs.tag }}
           CHECKSUMS: ${{ inputs.checksums }}
           ARCHIVES: ${{ inputs.archives }}
-        run: ../bloodletter prepare "$GITHUB_REPOSITORY" "$TAG" "$GITHUB_SHA" "$CHECKSUMS" "$ARCHIVES"
+        run: ../wax prepare "$GITHUB_REPOSITORY" "$TAG" "$GITHUB_SHA" "$CHECKSUMS" "$ARCHIVES"
       - if: github.repository == 'uinaf/.github'
         working-directory: payload
         env:
           TAG: ${{ inputs.tag }}
-        run: ../bloodletter prepare-workflow "$GITHUB_REPOSITORY" "$TAG" "$GITHUB_SHA"
+        run: ../wax prepare-workflow "$GITHUB_REPOSITORY" "$TAG" "$GITHUB_SHA"
       - id: release
-        run: ../bloodletter publish
+        run: ../wax publish
         working-directory: payload
         env:
           GH_TOKEN: ${{ github.token }}
