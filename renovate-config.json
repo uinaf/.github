@@ -193,16 +193,8 @@
       "minimumReleaseAge": null
     },
     {
-      "matchRepositories": ["uinaf/*"],
-      "schedule": ["* 0-5 * * 2"]
-    },
-    {
-      "matchRepositories": ["putdotio/*"],
-      "schedule": ["* 0-5 * * 3"]
-    },
-    {
-      "matchRepositories": ["altaywtf/*", "!altaywtf/dotfiles"],
-      "schedule": ["* 0-5 * * 4"]
+      "matchRepositories": ["uinaf/*", "putdotio/*", "altaywtf/*", "!altaywtf/dotfiles"],
+      "schedule": ["* 0-5 * * 0"]
     },
     {
       "description": "Runtime patches and minors can ship before security advisories.",

@@ -96,24 +96,32 @@ async function checkSchedule(preset) {
   assert.equal(config.osvVulnerabilityAlerts, true);
   assert.deepEqual(config.vulnerabilityAlerts.schedule, []);
   assert.equal(config.vulnerabilityAlerts.prCreation, "immediate");
-  for (const [repository, day] of [["uinaf/.github", 2], ["putdotio/.github", 3], ["altaywtf/.github", 4], ["altaywtf/dotfiles", "*"]]) {
-    const weekly = [`* 0-5 * * ${day}`];
+  assert.equal(config.timezone, "Europe/Istanbul");
+  for (const repository of ["uinaf/.github", "putdotio/.github", "altaywtf/.github", "altaywtf/dotfiles"]) {
+    const dotfiles = repository === "altaywtf/dotfiles";
+    const routine = dotfiles ? ["* 0-5 * * *"] : ["* 0-5 * * 0"];
     const anytime = ["at any time"];
     const update = async (depName, updateType, manager = "github-actions") => {
       const mapped = await applyPackageRules({ ...config, repository, manager, depName, packageName: depName });
       return applyPackageRules({ ...mapped, updateType });
     };
     for (const name of ["jdx/mise", "actions/checkout", "node", "python"]) {
-      assert.deepEqual((await update(name, "major")).schedule, weekly, `${repository} ${name} major`);
+      assert.deepEqual((await update(name, "major")).schedule, routine, `${repository} ${name} major`);
     }
     for (const name of ["node", "python"]) {
       for (const type of ["patch", "minor"]) assert.deepEqual((await update(name, type)).schedule, anytime);
     }
     for (const type of ["pin", "pinDigest"]) assert.deepEqual((await update("actions/checkout", type)).schedule, anytime);
-    assert.deepEqual((await update("actions/checkout", "digest")).schedule, weekly);
+    assert.deepEqual((await update("actions/checkout", "digest")).schedule, routine);
+    const lock = await applyPackageRules({
+      ...mergeChildConfig(config, config.lockFileMaintenance),
+      repository,
+      updateType: "lockFileMaintenance",
+    });
+    assert.deepEqual(lock.schedule, dotfiles ? ["* 0-5 * * 1"] : routine);
     for (const name of ["uinaf/.github", "putdotio/.github", "altaywtf/.github", "anomalyco/blood", "vite-plus", "oxlint"]) {
       const applied = await update(name, "patch", name.endsWith(".github") ? "github-actions" : "npm");
-      assert.deepEqual(applied.schedule, day === "*" ? anytime : weekly, `${repository} ${name}`);
+      assert.deepEqual(applied.schedule, dotfiles ? anytime : routine, `${repository} ${name}`);
     }
   }
 }
@@ -137,7 +145,7 @@ async function checkGroup(preset, groupName, packageNames, required = packageNam
         assert.equal(applied.groupName, groupName, `${packageName} ${updateType} group`);
       }
       if (applied.groupName !== groupName) continue;
-      assert.deepEqual(applied.schedule, ["* 0-5 * * 2"], `${packageName} ${updateType} schedule`);
+      assert.deepEqual(applied.schedule, ["* 0-5 * * 0"], `${packageName} ${updateType} schedule`);
       assert.equal(applied.internalChecksFilter, "strict");
       assert.equal(applied.prCreation, "immediate");
       settings.set(
