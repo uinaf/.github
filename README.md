@@ -58,7 +58,9 @@ breaking change increments the minor version.
 Wax plans CLI and npm releases from the full history and the latest immutable
 release. Keep `origin/main` and all tags available. The release tests compare
 Wax with [semantic-release](release/planner.fixture.ts). Set `WAX_PREVIEW` to
-the absolute path of the Wax executable to run that comparison locally.
+the absolute path of the Wax executable. Run `npm ci --prefix release --ignore-scripts`
+and `npm run compare --prefix release`. The comparison requires the executable
+and reports its SHA-256 digest with the generated merge and planned version.
 
 Call [publish-cli.yml](.github/workflows/publish-cli.yml) from a `publish` job
 in `.github/workflows/release.yml` on pushes to `main`. Serialize release runs.
