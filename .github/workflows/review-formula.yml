@@ -14,7 +14,8 @@ jobs:
       github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' &&
       github.workflow_ref == format('{0}/.github/workflows/formula.yml@refs/heads/main', github.repository) &&
       ((github.repository == 'uinaf/homebrew-wax-canary' && github.repository_id == '1514157212') ||
-       (github.repository == 'uinaf/homebrew-wax-canary-secondary' && github.repository_id == '1514482893'))
+       (github.repository == 'uinaf/homebrew-wax-canary-secondary' && github.repository_id == '1514482893') ||
+       (github.repository == 'altaywtf/homebrew-wax-canary' && github.repository_id == '1514727698'))
     permissions: &read
       contents: read
       attestations: read

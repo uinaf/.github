@@ -163,7 +163,7 @@ if (import.meta.main) {
       const { TAP, GITHUB_REPOSITORY } = process.env;
       assert(TAP && GITHUB_REPOSITORY);
       if (tool === "wax-canary") {
-        assert(["uinaf/wax-canary", "uinaf/wax-canary-secondary"].includes(TAP));
+        assert(["uinaf/wax-canary", "uinaf/wax-canary-secondary", "altaywtf/wax-canary"].includes(TAP));
         assert.equal(GITHUB_REPOSITORY, TAP.replace("/", "/homebrew-"));
       } else {
         assert(tool === "recall" || tool === "git-ship");
