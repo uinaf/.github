@@ -271,6 +271,28 @@ test("formula callers stay within their authorized checkout, audit and signed de
   }
 });
 
+test("Slopwake requires only the environment secrets used by each writer", () => {
+  for (const [file, job, keys] of [
+    ["sign-app", "sign", ["APPLE_DEVELOPER_ID_CERTIFICATE_P12_BASE64", "APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD", "APPLE_NOTARY_API_KEY_P8_BASE64"]],
+    ["update-cask", "write", ["UINAF_CI_APP_PRIVATE_KEY"]],
+  ] as const) {
+    const source = readFileSync(join(import.meta.dirname, `../.github/workflows/${file}.yml`), "utf8");
+    const workflow = load(source);
+    assert(workflow && typeof workflow === "object" && "on" in workflow && "jobs" in workflow);
+    const trigger = workflow.on;
+    assert(trigger && typeof trigger === "object" && "workflow_call" in trigger);
+    const call = trigger.workflow_call;
+    assert(call && typeof call === "object" && "secrets" in call);
+    assert.deepEqual(call.secrets, Object.fromEntries(keys.map(key => [key, { required: true }])));
+    assert(workflow.jobs && typeof workflow.jobs === "object");
+    for (const [name, value] of Object.entries(workflow.jobs)) {
+      const refs = [...JSON.stringify(value).matchAll(/secrets\.(\w+)/g)].map(match => match[1]);
+      assert.deepEqual(refs.sort(), name === job ? [...keys].sort() : []);
+    }
+    assert.partialDeepStrictEqual(workflow.jobs, { [job]: { environment: { name: "release" } } });
+  }
+});
+
 test("only an audited, freshly staged formula can reach the signed push", () => {
   const source = readFileSync(join(import.meta.dirname, "../.github/workflows/update-formula.yml"), "utf8");
   const workflow = load(source);

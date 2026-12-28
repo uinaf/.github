@@ -2,6 +2,9 @@ name: Update Slopwake cask
 
 on:
   workflow_call:
+    secrets:
+      UINAF_CI_APP_PRIVATE_KEY:
+        required: true
     inputs:
       version:
         required: true

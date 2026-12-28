@@ -2,6 +2,13 @@ name: Sign Slopwake
 
 on:
   workflow_call:
+    secrets:
+      APPLE_DEVELOPER_ID_CERTIFICATE_P12_BASE64:
+        required: true
+      APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD:
+        required: true
+      APPLE_NOTARY_API_KEY_P8_BASE64:
+        required: true
     inputs:
       artifact-id:
         description: Same-run artifact containing only unsigned.zip

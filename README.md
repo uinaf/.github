@@ -166,6 +166,9 @@ push to `main` from `release.yml`. Build `unsigned.zip` with
 `ditto -c -k --keepParent slopwake.app unsigned.zip`. Check the
 [bundle layout](sign-app/Bundle.swift) when changing app resources.
 
+Pass each workflow's required secrets by name from the `release` environment.
+Only `sign-app` gets the Apple credentials. Only `update-cask` gets the tap key.
+
 Pass the signed artifact ID through installation, attestation and publication.
 After inspection, call [update-cask](.github/workflows/update-cask.yml) with
 that ID and the planned version. If the tap advances during audit, inspect
