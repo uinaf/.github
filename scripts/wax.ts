@@ -1,15 +1,15 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFileSync, mkdtempSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const repo = "uinaf/wax";
-const version = "0.17.1";
-const commit = "db05099a8c33ee4095d0feb98e0ecc9b82ee43d1";
+const version = "0.18.0";
+const commit = "b276099aee25a597f41804bb15204c2c97b9191a";
 const archive = `wax-${version}-linux-x64.tar.gz`;
-const digest = "3cf89bc64117edb5a88ffb354b50a5cadd5481bc22f38436fe6d9f6cd3573e9a";
+const digest = "4ea6c7b9e20835b52740cf1b7b100a4ee0da922b0219b6ed7ac938a8a29849c9";
 
 export function verifyArchive(bytes: Buffer) {
   assert.equal(createHash("sha256").update(bytes).digest("hex"), digest, "Unexpected wax archive");
@@ -124,7 +124,17 @@ if (import.meta.main && process.argv[2] === "install-preview") {
       }
     } else if (process.argv[2] === "formula") {
       assert.equal(process.argv.length, 4);
-      execFileSync(join(cwd, "wax"), ["formula", process.argv[3]], { stdio: "inherit", timeout: 480_000 });
+      if (process.argv[3] === "reject-peer") {
+        const remote = execFileSync("git", ["-C", "homebrew-tap", "remote", "get-url", "origin"], { encoding: "utf8" }).trim();
+        assert.notEqual(remote.replace(/\.git$/, ""), `https://github.com/${process.env.GITHUB_REPOSITORY}`);
+        const result = spawnSync(join(cwd, "wax"), ["formula", "stage"], { encoding: "utf8", timeout: 480_000 });
+        assert.equal(result.status, 1, result.stderr);
+        assert.deepEqual(JSON.parse(result.stdout), { state: "conflict" });
+        assert.equal(execFileSync("git", ["-C", "homebrew-tap", "status", "--porcelain"]).length, 0);
+        console.log(`Wax rejected ${remote} without staging changes`);
+      } else {
+        execFileSync(join(cwd, "wax"), ["formula", process.argv[3]], { stdio: "inherit", timeout: 480_000 });
+      }
     } else if (["inspect-npm", "decide-npm", "reserve-npm", "finalize-npm"].includes(process.argv[2])) {
       execFileSync(join(cwd, "wax"), [process.argv[2]], { stdio: "inherit" });
     } else {

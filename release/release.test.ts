@@ -157,7 +157,7 @@ function finalize(t: TestContext, scenario: string, repository = repo, packageNa
 
 const npmTest = nativeTest;
 
-function formulaPolicy(source: string) {
+function formulaPolicy(source: string, reviewSource: string) {
   function field(value: unknown, key: string): unknown {
     assert(value && typeof value === "object" && Object.hasOwn(value, key), key);
     return Reflect.get(value, key);
@@ -170,74 +170,97 @@ function formulaPolicy(source: string) {
   const prepare = field(jobs, "prepare");
   const audit = field(jobs, "audit");
   const write = field(jobs, "write");
-  function repository(job: unknown, action: string) {
+  const reviewJobs = field(load(reviewSource), "jobs");
+  const isolated = field(reviewJobs, "audit");
+  const review = field(reviewJobs, "review");
+  assert.equal(field(isolated, "uses"), "$/.github/workflows/update-formula.yml");
+  assert.deepEqual(field(review, "needs"), ["audit", "isolation"]);
+  assert.deepEqual(field(field(reviewJobs, "isolation"), "permissions"), { contents: "read", attestations: "read" });
+  assert(!reviewSource.includes("secrets."));
+  function repository(job: unknown, action: string, branch = "main") {
     const steps = field(job, "steps");
     assert(Array.isArray(steps));
     const matches = steps.filter(step => step.uses?.startsWith(action) && step.with?.path === "homebrew-tap");
     assert.equal(matches.length, 1);
     const options = field(matches[0], "with");
-    assert.equal(field(options, action === "actions/checkout@" ? "ref" : "branch"), "main");
+    assert.equal(field(options, action === "actions/checkout@" ? "ref" : "branch"), branch);
+    if (branch === "wax-review") assert.equal(field(options, "github-token"), "${{ github.token }}");
     return field(options, "repository");
   }
   const checkout = repository(prepare, "actions/checkout@");
   const stage = repository(write, "actions/checkout@");
   const push = repository(write, "pgaskin/push-signed-commits@");
-  return (github: Record<string, string>) => {
-    const context = new data.Dictionary({ key: "github", value: new data.Dictionary(
-      ...Object.entries(github).map(([key, value]) => ({ key, value: new data.StringData(value) })),
-    ) });
+  const reviewCheckout = repository(review, "actions/checkout@");
+  const reviewPush = repository(review, "pgaskin/push-signed-commits@", "wax-review");
+  const peer = repository(field(reviewJobs, "isolation"), "actions/checkout@");
+  return (github: Record<string, string>, route: Record<string, string>) => {
+    const context: data.Dictionary = JSON.parse(JSON.stringify({
+      github, steps: { route: { outputs: route } },
+      needs: { prepare: { outputs: route }, audit: { outputs: { destination: route.destination, proposal: "bytes" } } },
+    }), data.reviver);
     function evaluate(expression: unknown) {
       assert(typeof expression === "string");
       const tokens = new Lexer(expression.replace(/^\$\{\{|\}\}$/g, "")).lex().tokens;
-      return new Evaluator(new Parser(tokens, ["github"], []).parse(), context).evaluate().coerceString();
+      return new Evaluator(new Parser(tokens, ["github", "steps", "needs"], []).parse(), context).evaluate().coerceString();
     }
     if (evaluate(field(prepare, "if")) !== "true") return null;
     const destination = evaluate(checkout);
     const tap = evaluate(field(field(audit, "env"), "TAP"));
-    if (evaluate(field(write, "if")) !== "true") return { destination, tap, writer: null };
+    if (evaluate(field(isolated, "if")) === "true") {
+      assert.equal(evaluate(field(write, "if")), "false");
+      if (evaluate(field(review, "if")) !== "true") return null;
+      assert.equal(evaluate(field(field(audit, "outputs"), "destination")), github.repository);
+      assert.equal(evaluate(reviewCheckout), destination);
+      assert.notEqual(evaluate(peer), destination);
+      return { destination, tap, writer: evaluate(reviewPush) };
+    }
+    if (evaluate(field(write, "if")) !== "true") return null;
     assert.equal(evaluate(stage), destination);
-    return { destination, tap, writer: push };
+    return { destination, tap, writer: evaluate(push) };
   };
 }
 
-test("formula callers stay within their authorized checkout, audit and signed destination", () => {
+test("formula callers stay within their authorized checkout, audit and signed destination", nativeTest, (t) => {
   const source = readFileSync(join(import.meta.dirname, "../.github/workflows/update-formula.yml"), "utf8");
-  const live = formulaPolicy(source);
-  const release = (repository: string) => ({
-    repository, event_name: "push", ref: "refs/heads/main",
-    workflow_ref: `${repository}/.github/workflows/release.yml@refs/heads/main`,
-  });
-  for (const tool of ["recall", "git-ship"]) {
-    assert.deepEqual(live(release(`uinaf/${tool}`)), {
-      destination: "uinaf/homebrew-tap", tap: "uinaf/tap", writer: "uinaf/homebrew-tap",
-    });
-  }
-  const canary = {
-    repository: "uinaf/homebrew-wax-canary", repository_id: "1514157212",
-    event_name: "workflow_dispatch", ref: "refs/heads/main",
-    workflow_ref: "uinaf/homebrew-wax-canary/.github/workflows/formula.yml@refs/heads/main",
-  };
-  assert.deepEqual(live(canary), { destination: canary.repository, tap: "uinaf/wax-canary", writer: null });
-  assert.equal(live({ ...canary, repository_id: "123" }), null);
-  assert.equal(live({ ...canary, event_name: "push" }), null);
-
-  for (const [owner, other] of [["east", "west"], ["west", "east"]]) {
-    const caller = release(`fixture-${owner}/recall`);
-    const foreign = release(`fixture-${other}/recall`);
-    const destination = `${owner}-packages/homebrew-tools`;
-    const tap = `${owner}-packages/tools`;
-    const policy = formulaPolicy(source
-      .replaceAll("uinaf/recall", caller.repository)
-      .replaceAll("uinaf/git-ship", `fixture-${owner}/git-ship`)
-      .replaceAll("uinaf/homebrew-tap", destination)
-      .replaceAll("uinaf/tap", tap));
-    assert.equal(live(caller), null);
-    assert.deepEqual(policy(caller), { destination, tap, writer: destination });
-    for (const denied of [
-      foreign, release("uinaf/recall"), release("uinaf/git-ship"), { ...caller, workflow_ref: foreign.workflow_ref },
-      { ...caller, repository: foreign.repository }, { ...caller, event_name: "pull_request" },
-      { ...caller, ref: "refs/heads/topic" }, { ...caller, workflow_ref: caller.workflow_ref.replace("release", "other") },
-    ]) assert.equal(policy(denied), null);
+  const live = formulaPolicy(source, readFileSync(join(import.meta.dirname, "../.github/workflows/review-formula.yml"), "utf8"));
+  const cwd = scratch(t);
+  const gh = join(cwd, "gh");
+  copyFileSync(new URL("./planner-gh.fixture.ts", import.meta.url), gh);
+  chmodSync(gh, 0o755);
+  const output = join(cwd, "output");
+  for (const [repository, repository_id, destination, tapId] of [
+    ["uinaf/recall", "1504695109", "uinaf/homebrew-tap", "1162945096"],
+    ["uinaf/git-ship", "1504674175", "uinaf/homebrew-tap", "1162945096"],
+    ["uinaf/homebrew-wax-canary", "1514157212", "uinaf/homebrew-wax-canary", "1514157212"],
+    ["uinaf/homebrew-wax-canary-secondary", "1514482893", "uinaf/homebrew-wax-canary-secondary", "1514482893"],
+  ]) {
+    const review = repository === destination;
+    const caller = {
+      repository, repository_id, event_name: review ? "workflow_dispatch" : "push", ref: "refs/heads/main",
+      workflow_ref: `${repository}/.github/workflows/${review ? "formula" : "release"}.yml@refs/heads/main`,
+    };
+    const resolve = (id: string) => {
+      writeFileSync(output, "");
+      const result = spawnSync(preview(), ["formula", "route"], { cwd, encoding: "utf8", env: {
+        PATH: `${cwd}:${process.env.PATH}`, GITHUB_ACTIONS: "true", GITHUB_OUTPUT: output,
+        GITHUB_REPOSITORY: repository, GITHUB_REPOSITORY_ID: repository_id, GITHUB_SHA: "a".repeat(40),
+        GITHUB_REF: caller.ref, GITHUB_WORKFLOW_REF: caller.workflow_ref, GITHUB_EVENT_NAME: caller.event_name,
+        EXPECTED_TAP: destination, TAP_ID: id,
+      } });
+      assert.equal(result.status, id === tapId ? 0 : 1, result.stderr);
+      assert.equal(JSON.parse(result.stdout).state, id === tapId ? "complete" : "conflict");
+      return readFileSync(output, "utf8");
+    };
+    assert.equal(resolve("1"), "");
+    const route = Object.fromEntries(resolve(tapId).trim().split("\n").map(line => line.split("=")));
+    const tap = destination.replace("/homebrew-", "/");
+    assert.deepEqual(route, { destination, tap, writer: review ? "review" : "app" });
+    assert.deepEqual(live(caller, route), { destination, tap, writer: destination });
+    assert.equal(live(caller, { ...route, destination: "other/homebrew-tap" }), null);
+    for (const change of [{ repository_id: "1" }, { event_name: "pull_request" }, { ref: "refs/heads/topic" },
+      { workflow_ref: "other" }, { repository: "fixture-east/recall" }]) {
+      assert.equal(live({ ...caller, ...change }, route), null);
+    }
   }
 });
 
@@ -254,7 +277,6 @@ test("only an audited, freshly staged formula can reach the signed push", () => 
   const write = jobs.write;
   assert(write && typeof write === "object" && "steps" in write && Array.isArray(write.steps));
   assert.partialDeepStrictEqual(write, {
-    if: "github.repository == 'uinaf/recall' || github.repository == 'uinaf/git-ship'",
     needs: ["prepare", "audit"],
     permissions: { contents: "read", attestations: "read" },
     environment: { name: "release" },
@@ -262,8 +284,8 @@ test("only an audited, freshly staged formula can reach the signed push", () => 
   assert.partialDeepStrictEqual(jobs, {
     prepare: { permissions: { contents: "read", attestations: "read" } },
     audit: { permissions: { contents: "read" }, outputs: {
-      proposal: "${{ github.repository == 'uinaf/homebrew-wax-canary' && needs.prepare.outputs.proposal || '' }}",
-      original: "${{ github.repository == 'uinaf/homebrew-wax-canary' && needs.prepare.outputs.original || '' }}",
+      proposal: "${{ needs.prepare.outputs.writer == 'review' && needs.prepare.outputs.proposal || '' }}",
+      original: "${{ needs.prepare.outputs.writer == 'review' && needs.prepare.outputs.original || '' }}",
     } },
   });
   const [stage, push, readback] = write.steps.slice(-3);
@@ -272,7 +294,7 @@ test("only an audited, freshly staged formula can reach the signed push", () => 
   assert.equal(stage.env.PROPOSAL, "${{ needs.prepare.outputs.proposal }}");
   assert.equal(push.if, "steps.stage.outputs.state == 'changed'");
   assert.match(push.uses, /^pgaskin\/push-signed-commits@[a-f0-9]{40}$/);
-  assert.equal(push.with.repository, "uinaf/homebrew-tap");
+  assert.equal(push.with.repository, "${{ needs.prepare.outputs.destination }}");
   assert.equal(push.with["app-key"], "${{ secrets.UINAF_CI_APP_PRIVATE_KEY }}");
   assert.equal(source.split("secrets.").length, 2);
   assert.equal(readback.if, push.if);
