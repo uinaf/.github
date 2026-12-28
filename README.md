@@ -353,6 +353,18 @@ supported.
 - Attest the final archives on every platform with
   [`actions/attest`](https://github.com/actions/attest).
 
+### Sign the dotfiles CLI
+
+Run [Sign dotfiles](.github/workflows/sign-dotfiles.yml) from `main` as
+`altaywtf` with the full commit at both `main` and `verified` in
+`altaywtf/dotfiles`. A separate runner builds and tests that revision.
+Keep the Apple credentials in the `dotfiles-signing` environment on `main`
+only. The signing job checks the same run's artifact ID, digest and arm64
+executable header before using `dev.uinaf.dotfiles`.
+
+Use the signed archive only after the macOS verification and attestation
+job passes. The workflow does not publish a release.
+
 ## Changed paths
 
 [`actions/changes`](.github/actions/changes/action.yml) takes inline filters
