@@ -28,9 +28,17 @@ if (process.argv[1].endsWith("/date")) {
 } else {
   const path = args.at(-1);
   assert.deepEqual(args, ["api", "--hostname", "github.com", "--method", "GET", path]);
-  if (process.env.EXPECTED_TAP) {
+  if (process.env.EXPECTED_TAP && process.env.GITHUB_EVENT_NAME === "workflow_dispatch" && path === "repos/uinaf/wax-canary") {
+    console.log(JSON.stringify({
+      full_name: fault === "source-name" ? "other/wax-canary" : "uinaf/wax-canary",
+      id: fault === "source-id" ? 1 : 1514157219,
+    }));
+  } else if (process.env.EXPECTED_TAP) {
     assert.equal(path, `repos/${process.env.EXPECTED_TAP}`);
-    console.log(JSON.stringify({ full_name: process.env.EXPECTED_TAP, id: Number(process.env.TAP_ID) }));
+    console.log(JSON.stringify({
+      full_name: fault === "tap-name" ? "other/homebrew-tap" : process.env.EXPECTED_TAP,
+      id: Number(process.env.TAP_ID),
+    }));
   } else if (path === `repos/${repo}`) {
     console.log(JSON.stringify({ full_name: repo, id: fault === "wrong-id" ? 1 : 1328675674 }));
   } else if (path === `repos/${repo}/releases/latest`) {
