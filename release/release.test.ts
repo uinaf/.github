@@ -517,7 +517,8 @@ if (path === "repos/" + repo + "/contents/wax.json?ref=" + process.env.GITHUB_SH
   if (env.OPERATION !== "tag") writeFileSync(output, "existing=1\n");
   const PATH = `${cwd}:${process.env.PATH}`;
   const wrapper = process.env.WAX_ARCHIVE && ["transient", "tag-new", "github"].includes(env.SCENARIO ?? "");
-  const command = env.OPERATION === "tag" ? "reserve-npm" : env.OPERATION === "github" ? "finalize-npm" : "decide-npm";
+  const command = env.OPERATION === "tag" ? "reserve-npm" : env.OPERATION === "github" ? "finalize-npm"
+    : env.OPERATION === "inspect" ? "inspect-npm" : "decide-npm";
   const args = wrapper ? [join(import.meta.dirname, "../scripts/wax.ts"), command] : [command];
   args.push(policy, binding);
   const result = spawnSync(wrapper ? process.execPath : wax, args, {
@@ -541,6 +542,14 @@ if (path === "repos/" + repo + "/contents/wax.json?ref=" + process.env.GITHUB_SH
     cwd, encoding: "utf8", timeout: 10000, env: { PATH, SCENARIO: env.SCENARIO },
   });
 }
+
+test("inspect the configured npm publication without writing", npmTest, (t) => {
+  for (const scenario of ["complete", "changed-binding", "wrong-source"]) {
+    const result = finalize(t, scenario, repo, name, "inspect");
+    assert.equal(JSON.parse(result.stdout).state, scenario === "complete" ? "complete" : "conflict");
+    assert.deepEqual(result.events, []);
+  }
+});
 
 test("all npm writers reject a changed binding before any write", npmTest, (t) => {
   for (const operation of ["tag", "npm", "github"]) {
