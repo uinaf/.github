@@ -6,10 +6,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const repo = "uinaf/wax";
-const version = "0.23.0";
-const commit = "be8f6206f19aafc15612a63996be5ea9338c7a20";
+const version = "0.25.0";
+const commit = "f824a920b90c734a9ed1380790c83e64abb3ccea";
 const archive = `wax-${version}-linux-x64.tar.gz`;
-const digest = "6763cbaa92905ae6cd345daaccf16db59ba439081fc070f6e2a6a69e81e9d0ee";
+const digest = "f1970973d4eb6bc7ab1b85977b2456baef4dfe4dabe57f925fd21f160b360051";
 
 export function verifyArchive(bytes: Buffer) {
   assert.equal(createHash("sha256").update(bytes).digest("hex"), digest, "Unexpected wax archive");
@@ -124,7 +124,13 @@ if (import.meta.main && process.argv[2] === "install-preview") {
       }
     } else if (process.argv[2] === "formula") {
       assert.equal(process.argv.length, 4);
-      if (process.argv[3] === "reject-peer") {
+      if (process.env.GITHUB_EVENT_NAME === "push") {
+        const { POLICY, BINDING } = process.env;
+        assert(POLICY && BINDING);
+        for (const file of ["notes.md", "binding.json"]) copyFileSync(join("payload", file), file);
+        copyFileSync("release/authority.json", "authority.json");
+        execFileSync(join(cwd, "wax"), ["formula", process.argv[3], POLICY, BINDING], { stdio: "inherit", timeout: 480_000 });
+      } else if (process.argv[3] === "reject-peer") {
         const remote = execFileSync("git", ["-C", "homebrew-tap", "remote", "get-url", "origin"], { encoding: "utf8" }).trim();
         assert.notEqual(remote.replace(/\.git$/, ""), `https://github.com/${process.env.GITHUB_REPOSITORY}`);
         const result = spawnSync(join(cwd, "wax"), ["formula", "stage"], { encoding: "utf8", timeout: 480_000 });

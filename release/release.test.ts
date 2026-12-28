@@ -165,11 +165,23 @@ function formulaPolicy(source: string, reviewSource: string) {
   const workflow = load(source);
   const inputs = field(field(field(workflow, "on"), "workflow_call"), "inputs");
   assert(inputs && typeof inputs === "object");
-  assert.deepEqual(Object.keys(inputs), ["version"]);
+  assert.deepEqual(Object.keys(inputs), ["version", "notes-id", "binding"]);
   const jobs = field(workflow, "jobs");
   const prepare = field(jobs, "prepare");
   const audit = field(jobs, "audit");
   const write = field(jobs, "write");
+  const pin = `sha256:${createHash("sha256").update(readFileSync(join(import.meta.dirname, "authority.json"))).digest("hex")}`;
+  for (const job of [prepare, write]) {
+    assert.partialDeepStrictEqual(field(job, "env"), {
+      POLICY: pin, BINDING: "${{ inputs.binding }}", VERSION: "${{ inputs.version }}",
+    });
+    const steps = field(job, "steps");
+    assert(Array.isArray(steps));
+    const notes = steps.findIndex(step => step.uses?.startsWith("actions/download-artifact@"));
+    assert(notes > 0 && notes < steps.findIndex(step => step.run?.startsWith("node scripts/wax.ts formula")));
+    assert.equal(steps[notes].if, "github.event_name == 'push'");
+    assert.deepEqual(steps[notes].with, { "artifact-ids": "${{ inputs.notes-id }}", path: "payload", "merge-multiple": true });
+  }
   const reviewJobs = field(load(reviewSource), "jobs");
   const isolated = field(reviewJobs, "audit");
   assert(isolated && typeof isolated === "object" && !("secrets" in isolated));
