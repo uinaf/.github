@@ -157,6 +157,22 @@ function finalize(t: TestContext, scenario: string, repository = repo, packageNa
 
 const npmTest = nativeTest;
 
+test("planning and publication use the same independently pinned owner grants", () => {
+  const pin = `sha256:${createHash("sha256").update(readFileSync(join(import.meta.dirname, "authority.json"))).digest("hex")}`;
+  type Step = { run?: string; env?: Record<string, string> };
+  function jobs(name: string) {
+    const source = readFileSync(join(import.meta.dirname, `../.github/workflows/${name}.yml`), "utf8");
+    return (load(source) as { jobs: Record<string, { steps: Step[]; env: Record<string, string> }> }).jobs;
+  }
+  const steps = jobs("plan-track").plan.steps;
+  const copy = steps.findIndex(step => step.run === "cp tools/release/authority.json authority.json");
+  const plan = steps.findIndex(step => step.run === '"$RUNNER_TEMP/wax-preview" plan-track stable project "$POLICY"');
+  assert(copy >= 0 && copy < plan);
+  assert.equal(steps[plan].env?.POLICY, pin);
+  const publisher = jobs("publish-track");
+  for (const job of ["prepare", "publish", "inspect"]) assert.equal(publisher[job].env.POLICY, pin);
+});
+
 test("cask staging restores the planner and only pushes a changed, audited proposal", () => {
   type Step = { run: string; if: string; env: Record<string, string>; with: Record<string, string> };
   type Job = { if: string; env: Record<string, string>; steps: Step[] };

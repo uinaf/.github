@@ -29,6 +29,7 @@ jobs:
   sign:
     if: >-
       github.repository == 'uinaf/slopwake' &&
+      github.repository_id == '1330848886' &&
       github.event_name == 'push' &&
       github.ref == 'refs/heads/main' &&
       github.workflow_ref == 'uinaf/slopwake/.github/workflows/release.yml@refs/heads/main'

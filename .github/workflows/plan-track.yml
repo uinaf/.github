@@ -34,7 +34,9 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           path: tools
-          sparse-checkout: scripts
+          sparse-checkout: |
+            scripts
+            release
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -43,10 +45,12 @@ jobs:
       - run: node tools/scripts/wax.ts install-preview
         env:
           GH_TOKEN: ${{ github.token }}
+      - run: cp tools/release/authority.json authority.json
       - id: plan
-        run: '"$RUNNER_TEMP/wax-preview" plan-track stable project'
+        run: '"$RUNNER_TEMP/wax-preview" plan-track stable project "$POLICY"'
         env:
           GH_TOKEN: ${{ github.token }}
+          POLICY: sha256:9aaae2122caf2c6da49c3f288a00b2093aa299e58c2c6e8d5f940fde36f23697
       - id: upload
         if: steps.plan.outputs.version != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
