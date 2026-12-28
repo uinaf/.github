@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "grants": [
+    {
+      "repo": "uinaf/.github",
+      "repositoryId": 1328675674,
+      "track": "stable",
+      "workflow": "release.yml",
+      "event": "push",
+      "signer": "",
+      "operation": "empty",
+      "package": "",
+      "destination": "",
+      "target": "",
+      "targetId": 0,
+      "path": ""
+    },
+    {
+      "repo": "uinaf/wax-canary",
+      "repositoryId": 1514157219,
+      "track": "stable",
+      "workflow": "release.yml",
+      "event": "push",
+      "signer": "uinaf/wax-canary/.github/workflows/release.yml",
+      "operation": "publish",
+      "package": "",
+      "destination": "",
+      "target": "",
+      "targetId": 0,
+      "path": ""
+    }
+  ]
+}
