@@ -172,6 +172,7 @@ function formulaPolicy(source: string, reviewSource: string) {
   const write = field(jobs, "write");
   const reviewJobs = field(load(reviewSource), "jobs");
   const isolated = field(reviewJobs, "audit");
+  assert(isolated && typeof isolated === "object" && !("secrets" in isolated));
   const review = field(reviewJobs, "review");
   assert.equal(field(isolated, "uses"), "$/.github/workflows/update-formula.yml");
   assert.deepEqual(field(review, "needs"), ["audit", "isolation"]);
@@ -278,6 +279,9 @@ test("only an audited, freshly staged formula can reach the signed push", () => 
   assert(preserve >= 0 && preserve < setup);
   assert(source.indexOf('node "$RUNNER_TEMP/formula-tools/scripts/cask.ts" audit-formula') > setup);
   assert(workflow && typeof workflow === "object" && "jobs" in workflow);
+  assert.partialDeepStrictEqual(workflow, {
+    on: { workflow_call: { secrets: { UINAF_CI_APP_PRIVATE_KEY: { required: false } } } },
+  });
   const jobs = workflow.jobs;
   assert(jobs && typeof jobs === "object" && "write" in jobs);
   const write = jobs.write;

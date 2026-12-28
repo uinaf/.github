@@ -120,7 +120,15 @@ token. Only Recall and git-ship can enter the production writer.
 
 Recall and git-ship call [update-formula.yml](.github/workflows/update-formula.yml)
 after inspection. Pass `version` without `v` and grant `contents: read` and
-`attestations: read`. Keep dependencies, installation and tests in the
+`attestations: read`. [Pass the environment secret by name](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows)
+on the calling job, even when the key exists only in `release`:
+
+```yaml
+secrets:
+  UINAF_CI_APP_PRIVATE_KEY: ${{ secrets.UINAF_CI_APP_PRIVATE_KEY }}
+```
+
+Keep dependencies, installation and tests in the
 [tap formulas](https://github.com/uinaf/homebrew-tap/tree/main/Formula).
 Wax updates only archive URLs and SHA-256 digests.
 
