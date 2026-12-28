@@ -2,6 +2,10 @@ name: Update CLI formula
 
 on:
   workflow_call:
+    secrets:
+      UINAF_CI_APP_PRIVATE_KEY:
+        description: Only production publishers pass the release environment key
+        required: false
     outputs:
       destination:
         description: Verified repository for isolated review
