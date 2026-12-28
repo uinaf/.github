@@ -22,6 +22,9 @@ jobs:
     uses: $/.github/workflows/update-formula.yml
     with:
       version: ${{ inputs.version }}
+      # Isolated dispatch verifies an existing release without a planner.
+      notes-id: ""
+      binding: ""
 
   isolation:
     needs: audit

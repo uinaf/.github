@@ -136,7 +136,12 @@ checkout before it can sign its own `wax-review` branch with its repository
 token. Only Recall and git-ship can enter the production writer.
 
 Recall and git-ship call [update-formula.yml](.github/workflows/update-formula.yml)
-after inspection. Pass `version` without `v` and grant `contents: read` and
+after inspection. Pass `version` without `v`, `notes-id` and `binding`
+from the original track planner. Upgrade the planner and formula call together.
+Version-only callers must stay on their previous pin. Isolated dispatch
+passes empty planner inputs through `review-formula.yml`.
+Both preparation and staging restore
+the binding and verify the pinned grant. Grant `contents: read` and
 `attestations: read`. [Pass the environment secret by name](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows)
 on the calling job, even when the key exists only in `release`:
 
