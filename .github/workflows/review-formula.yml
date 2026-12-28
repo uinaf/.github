@@ -1,0 +1,107 @@
+name: Review canary formula
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  audit:
+    if: >-
+      github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' &&
+      github.workflow_ref == format('{0}/.github/workflows/formula.yml@refs/heads/main', github.repository) &&
+      ((github.repository == 'uinaf/homebrew-wax-canary' && github.repository_id == '1514157212') ||
+       (github.repository == 'uinaf/homebrew-wax-canary-secondary' && github.repository_id == '1514482893'))
+    permissions: &read
+      contents: read
+      attestations: read
+    uses: $/.github/workflows/update-formula.yml
+    with:
+      version: ${{ inputs.version }}
+
+  isolation:
+    needs: audit
+    if: needs.audit.outputs.destination == github.repository && needs.audit.outputs.proposal != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions: *read
+    env: &proposal
+      VERSION: ${{ inputs.version }}
+      ORIGINAL: ${{ needs.audit.outputs.original }}
+      PROPOSAL: ${{ needs.audit.outputs.proposal }}
+    steps:
+      - &tools
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          persist-credentials: false
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.15.1
+          package-manager-cache: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository == 'uinaf/homebrew-wax-canary' && 'uinaf/homebrew-wax-canary-secondary' || 'uinaf/homebrew-wax-canary' }}
+          ref: main
+          path: homebrew-tap
+          persist-credentials: false
+      - run: node scripts/wax.ts formula reject-peer
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  review:
+    needs: [audit, isolation]
+    if: needs.audit.outputs.destination == github.repository && needs.audit.outputs.proposal != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: write
+      attestations: read
+    env: *proposal
+    steps:
+      - *tools
+      - *node
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ needs.audit.outputs.destination }}
+          ref: main
+          path: homebrew-tap
+          persist-credentials: false
+      - id: stage
+        run: node scripts/wax.ts formula stage
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - run: test "$STATE" = changed || test "$STATE" = current
+        env:
+          STATE: ${{ steps.stage.outputs.state }}
+      - if: steps.stage.outputs.state == 'changed' && github.run_attempt == 1
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/wax-review" --jq .object.sha)" = "$BASE"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ steps.stage.outputs.base }}
+      - id: commit
+        if: steps.stage.outputs.state == 'changed' && github.run_attempt == 1
+        uses: pgaskin/push-signed-commits@312f771c6b38ac85bb73e8e68ed947fd6e84cba8 # v1.3.0
+        with:
+          github-token: ${{ github.token }}
+          path: homebrew-tap
+          repository: ${{ needs.audit.outputs.destination }}
+          branch: wax-review
+          commit-message: "chore(wax-canary): update to v${{ inputs.version }}"
+      - name: Recover the review commit without repeating a push
+        id: recover
+        if: steps.stage.outputs.state == 'changed' && github.run_attempt != 1
+        run: gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/wax-review" --jq '"oid=" + .object.sha' >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - if: steps.stage.outputs.state == 'changed'
+        run: node scripts/wax.ts formula readback
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ steps.stage.outputs.base }}
+          TAP_OID: ${{ steps.commit.outputs.pushed-oid || steps.recover.outputs.oid }}

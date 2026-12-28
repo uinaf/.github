@@ -3,6 +3,9 @@ name: Update CLI formula
 on:
   workflow_call:
     outputs:
+      destination:
+        description: Verified repository for isolated review
+        value: ${{ jobs.audit.outputs.destination }}
       proposal:
         description: Audited formula for the isolated tap
         value: ${{ jobs.audit.outputs.proposal }}
@@ -20,18 +23,23 @@ jobs:
   prepare:
     if: >-
       github.ref == 'refs/heads/main' &&
-      (((github.repository == 'uinaf/recall' || github.repository == 'uinaf/git-ship') &&
+      ((((github.repository == 'uinaf/recall' && github.repository_id == '1504695109') ||
+         (github.repository == 'uinaf/git-ship' && github.repository_id == '1504674175')) &&
         github.event_name == 'push' &&
         github.workflow_ref == format('{0}/.github/workflows/release.yml@refs/heads/main', github.repository)) ||
-       (github.repository == 'uinaf/homebrew-wax-canary' && github.repository_id == '1514157212' &&
+       (((github.repository == 'uinaf/homebrew-wax-canary' && github.repository_id == '1514157212') ||
+         (github.repository == 'uinaf/homebrew-wax-canary-secondary' && github.repository_id == '1514482893')) &&
         github.event_name == 'workflow_dispatch' &&
-        github.workflow_ref == 'uinaf/homebrew-wax-canary/.github/workflows/formula.yml@refs/heads/main'))
+        github.workflow_ref == format('{0}/.github/workflows/formula.yml@refs/heads/main', github.repository)))
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions: &verify
       contents: read
       attestations: read
     outputs:
+      destination: ${{ steps.route.outputs.destination }}
+      tap: ${{ steps.route.outputs.tap }}
+      writer: ${{ steps.route.outputs.writer }}
       state: ${{ steps.plan.outputs.state }}
       base: ${{ steps.plan.outputs.base }}
       original: ${{ steps.plan.outputs.original }}
@@ -49,10 +57,13 @@ jobs:
         with:
           node-version: 26.15.1
           package-manager-cache: false
-      - &tap
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: route
+        run: node scripts/wax.ts formula route
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: ${{ github.repository == 'uinaf/homebrew-wax-canary' && 'uinaf/homebrew-wax-canary' || 'uinaf/homebrew-tap' }}
+          repository: ${{ steps.route.outputs.destination }}
           ref: main
           path: homebrew-tap
           persist-credentials: false
@@ -65,8 +76,9 @@ jobs:
   audit:
     needs: prepare
     outputs:
-      proposal: ${{ github.repository == 'uinaf/homebrew-wax-canary' && needs.prepare.outputs.proposal || '' }}
-      original: ${{ github.repository == 'uinaf/homebrew-wax-canary' && needs.prepare.outputs.original || '' }}
+      destination: ${{ needs.prepare.outputs.writer == 'review' && needs.prepare.outputs.destination || '' }}
+      proposal: ${{ needs.prepare.outputs.writer == 'review' && needs.prepare.outputs.proposal || '' }}
+      original: ${{ needs.prepare.outputs.writer == 'review' && needs.prepare.outputs.original || '' }}
     if: needs.prepare.outputs.state == 'changed' || needs.prepare.outputs.state == 'current'
     runs-on: macos-26
     timeout-minutes: 15
@@ -75,7 +87,7 @@ jobs:
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
       TOOL: ${{ needs.prepare.outputs.tool }}
-      TAP: ${{ github.repository == 'uinaf/homebrew-wax-canary' && 'uinaf/wax-canary' || 'uinaf/tap' }}
+      TAP: ${{ needs.prepare.outputs.tap }}
     steps:
       - *tools
       - name: Preserve audit tools before Homebrew replaces the workspace with the tap
@@ -98,7 +110,9 @@ jobs:
       - run: brew test "$TAP/$TOOL"
 
   write:
-    if: github.repository == 'uinaf/recall' || github.repository == 'uinaf/git-ship'
+    if: >-
+      (github.repository == 'uinaf/recall' || github.repository == 'uinaf/git-ship') &&
+      needs.prepare.outputs.writer == 'app' && needs.prepare.outputs.destination == 'uinaf/homebrew-tap'
     needs: [prepare, audit]
     runs-on: ubuntu-26.04
     timeout-minutes: 12
@@ -112,7 +126,12 @@ jobs:
     steps:
       - *tools
       - *node
-      - *tap
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ needs.prepare.outputs.destination }}
+          ref: main
+          path: homebrew-tap
+          persist-credentials: false
       - id: stage
         run: node scripts/wax.ts formula stage
         env:
@@ -125,7 +144,7 @@ jobs:
         uses: pgaskin/push-signed-commits@312f771c6b38ac85bb73e8e68ed947fd6e84cba8 # v1.3.0
         with:
           path: homebrew-tap
-          repository: uinaf/homebrew-tap
+          repository: ${{ needs.prepare.outputs.destination }}
           branch: main
           commit-message: "chore(${{ needs.prepare.outputs.tool }}): update to v${{ inputs.version }}"
           app-id: ${{ vars.UINAF_CI_APP_CLIENT_ID }}
@@ -149,19 +168,21 @@ jobs:
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
       TOOL: ${{ needs.prepare.outputs.tool }}
+      TAP: ${{ needs.prepare.outputs.tap }}
     steps:
       - *tools
-      - *node
+      - run: git clone --local --no-hardlinks . "$RUNNER_TEMP/formula-tools"
       - *brew
-      - run: brew tap uinaf/tap
-      - run: node scripts/cask.ts smoke-formula
+      - *node
+      - run: brew tap "$TAP"
+      - run: node "$RUNNER_TEMP/formula-tools/scripts/cask.ts" smoke-formula
         env:
           BASE: ${{ needs.write.outputs.oid }}
           PROPOSAL: ${{ needs.prepare.outputs.proposal }}
-      - run: brew trust --formula "uinaf/tap/$TOOL"
-      - run: brew install "uinaf/tap/$TOOL"
-      - run: brew test "uinaf/tap/$TOOL"
+      - run: brew trust --formula "$TAP/$TOOL"
+      - run: brew install "$TAP/$TOOL"
+      - run: brew test "$TAP/$TOOL"
       - if: env.TOOL == 'git-ship'
-        run: node scripts/cask.ts installed-git-ship
+        run: node "$RUNNER_TEMP/formula-tools/scripts/cask.ts" installed-git-ship
         env:
           VERSION: ${{ inputs.version }}
