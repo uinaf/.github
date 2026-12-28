@@ -152,6 +152,10 @@ secrets:
 
 Keep dependencies, installation and tests in the
 [tap formulas](https://github.com/uinaf/homebrew-tap/tree/main/Formula).
+Both the audit and the post-publication installation run `brew test`.
+They check the caller and formula path against the
+[production grants](release/authority.json) or the
+[isolated review destinations](release/formula-reviews.json).
 Wax updates only archive URLs and SHA-256 digests.
 
 If the signed push loses its reply, re-run failed jobs. Wax checks the tap

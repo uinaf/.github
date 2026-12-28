@@ -91,8 +91,30 @@ function tapGit(root: string) {
   return (...args: string[]) => execFileSync("git", ["-C", root, ...args], { timeout: 60_000 });
 }
 
+type Route = { repo: string; repositoryId: number; target: string; path: string; event: string; workflow: string };
+function formulaRoutes() {
+  const { grants } = JSON.parse(readFileSync(new URL("../release/authority.json", import.meta.url), "utf8"));
+  const reviews = JSON.parse(readFileSync(new URL("../release/formula-reviews.json", import.meta.url), "utf8"));
+  const routes: Route[] = grants.filter((g: { operation: string }) => g.operation === "formula");
+  for (const { target, targetId, path } of reviews) {
+    routes.push({ repo: target, repositoryId: targetId, target, path, event: "workflow_dispatch", workflow: "formula.yml" });
+  }
+  return routes;
+}
+
+export function formulaPath(env: NodeJS.ProcessEnv) {
+  const { TOOL, TAP, GITHUB_REPOSITORY, GITHUB_REPOSITORY_ID, GITHUB_EVENT_NAME, GITHUB_WORKFLOW_REF } = env;
+  assert(TOOL && /^[a-z0-9][a-z0-9-]*$/.test(TOOL));
+  assert(TAP && /^[a-zA-Z0-9][a-zA-Z0-9-]*\/[a-z0-9][a-z0-9-]*$/.test(TAP));
+  const matches = formulaRoutes().filter(r => r.repo === GITHUB_REPOSITORY && String(r.repositoryId) === GITHUB_REPOSITORY_ID &&
+    r.event === GITHUB_EVENT_NAME && GITHUB_WORKFLOW_REF === `${r.repo}/.github/workflows/${r.workflow}@refs/heads/main` &&
+    r.target === TAP.replace("/", "/homebrew-") && r.path === `Formula/${TOOL}.rb`);
+  assert.equal(matches.length, 1);
+  return matches[0].path;
+}
+
 function checkFile(root: string, path = file) {
-  assert([file, "Formula/recall.rb", "Formula/git-ship.rb", "Formula/wax-canary.rb"].includes(path));
+  assert(path === file || formulaRoutes().some(r => r.path === path));
   assert(lstatSync(join(root, path.split("/")[0])).isDirectory() && lstatSync(join(root, path)).isFile());
 }
 
@@ -147,10 +169,7 @@ export function readback(commit: unknown, pushed: string, base: string, bytes: B
 if (import.meta.main) {
   const mode = process.argv[2];
   const { VERSION, GITHUB_SHA, GITHUB_OUTPUT, BASE, PROPOSAL, TAP_OID } = process.env;
-  if (mode === "installed-git-ship") {
-    assert(VERSION && /^\d+\.\d+\.\d+$/.test(VERSION));
-    assert.equal(run("git", "ship", "version"), `git-ship ${VERSION}`);
-  } else if (mode === "check") check(process.env);
+  if (mode === "check") check(process.env);
   else if (mode === "verify-signed") {
     assert(VERSION && GITHUB_SHA);
     const cwd = mkdtempSync(join(tmpdir(), "signed-"));
@@ -169,19 +188,10 @@ if (import.meta.main) {
     const bytes = Buffer.from(PROPOSAL, "base64");
     assert.equal(bytes.toString("base64"), PROPOSAL);
     if (mode === "audit-formula" || mode === "smoke-formula") {
-      const tool = process.env.TOOL;
-      const { TAP, GITHUB_REPOSITORY } = process.env;
-      assert(TAP && GITHUB_REPOSITORY);
-      if (tool === "wax-canary") {
-        assert(["uinaf/wax-canary", "uinaf/wax-canary-secondary", "altaywtf/wax-canary"].includes(TAP));
-        assert.equal(GITHUB_REPOSITORY, TAP.replace("/", "/homebrew-"));
-      } else {
-        assert(tool === "recall" || tool === "git-ship");
-        assert.equal(GITHUB_REPOSITORY, `uinaf/${tool}`);
-        assert.equal(TAP, "uinaf/tap");
-      }
+      const path = formulaPath(process.env);
+      const { TAP } = process.env;
+      assert(TAP);
       const root = run("brew", "--repository", TAP);
-      const path = `Formula/${tool}.rb`;
       checkoutFormula(root, BASE, bytes, path, mode);
     } else if (mode === "audit") apply(run("brew", "--repository", "uinaf/tap"), BASE, bytes, false);
     else if (mode === "smoke") {

@@ -214,7 +214,3 @@ jobs:
       - run: brew trust --formula "$TAP/$TOOL"
       - run: brew install "$TAP/$TOOL"
       - run: brew test "$TAP/$TOOL"
-      - if: env.TOOL == 'git-ship'
-        run: node "$RUNNER_TEMP/formula-tools/scripts/cask.ts" installed-git-ship
-        env:
-          VERSION: ${{ inputs.version }}
