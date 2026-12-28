@@ -50,6 +50,23 @@ check package visibility and access. Repeating inspection is safe.
 
 ## Publish CLI archives
 
+### Configured tracks
+
+Declare the `stable` track in the project’s root `wax.json`. The shared
+workflow owner reviews the repository ID, caller workflow, operation and
+signer in [the publication grants](release/authority.json). Pin that file’s
+SHA-256 in [publish-track.yml](.github/workflows/publish-track.yml).
+
+Call [plan-track.yml](.github/workflows/plan-track.yml) on a push to main.
+When `version` is present, pass `notes-id` and `binding` from that job to
+`publish-track.yml` in a job named `publish`. Pass `artifact-id` for the
+tested archives and checksum manifest. Source-only releases omit it.
+Preparation checks the original files and passes a separate plan digest
+to the writer and read-only inspector. Keep both workflows pinned to the
+same revision. Restore the original artifacts for recovery.
+
+### Existing CLI workflows
+
 For a CLI with an existing immutable release, call [plan-cli.yml](.github/workflows/plan-cli.yml)
 with `contents: read`. Skip builds when its `version` output is empty. Otherwise
 keep the `notes-id` output for publication. Before 1.0, a
@@ -139,7 +156,12 @@ a push. A newer release or formula ends the update.
 
 ## Recover a workflow release
 
-For `uinaf/.github`, download `notes.md` by the original planner's artifact ID.
+For a configured release, retain the original `binding.json`, `notes.md`
+and `verified.json` by artifact ID. Compare their digests with the original
+job outputs and use the policy and binary from the same workflow revision.
+Never regenerate the binding or replace a missing plan to resume a draft.
+
+For older `uinaf/.github` runs, download `notes.md` by the original planner's artifact ID.
 There are no archives. In a clean directory with those notes, run
 `wax prepare-workflow uinaf/.github TAG SHA` with the original publisher
 version, tag and run commit to recreate `verified.json`.

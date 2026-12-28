@@ -16,7 +16,7 @@ jobs:
     if: github.repository == 'uinaf/.github' && !contains(github.event.head_commit.message, '[skip ci]')
     permissions:
       contents: read
-    uses: $/.github/workflows/plan-cli.yml
+    uses: $/.github/workflows/plan-track.yml
 
   publish:
     needs: plan
@@ -25,10 +25,10 @@ jobs:
       actions: read
       attestations: read
       contents: write
-    uses: $/.github/workflows/publish-cli.yml
+    uses: $/.github/workflows/publish-track.yml
     with:
-      artifact-id: ${{ needs.plan.outputs.notes-id }}
-      tag: v${{ needs.plan.outputs.version }}
+      notes-id: ${{ needs.plan.outputs.notes-id }}
+      binding: ${{ needs.plan.outputs.binding }}
 
   inspect:
     needs: [plan, publish]
