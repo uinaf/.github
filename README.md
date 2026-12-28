@@ -58,7 +58,8 @@ signer in [the publication grants](release/authority.json). Pin that file’s
 SHA-256 in [plan-track.yml](.github/workflows/plan-track.yml),
 [publish-track.yml](.github/workflows/publish-track.yml) and both tap workflows.
 
-Call [plan-track.yml](.github/workflows/plan-track.yml) on a push to main.
+Call [plan-track.yml](.github/workflows/plan-track.yml) on a push to `main`
+with `contents: read`. Skip builds when its `version` output is empty.
 When `version` is present, pass `notes-id` and `binding` from that job to
 `publish-track.yml` in a job named `publish`. Pass `artifact-id` for the
 tested archives and checksum manifest. Source-only releases omit it.
@@ -70,13 +71,6 @@ If an interrupted write left a protected tag or a partial draft, follow
 before reserving the version in the owner grant. The planner checks public
 history. Only the protected writer checks private uploads.
 
-### Existing CLI workflows
-
-For a CLI with an existing immutable release, call [plan-cli.yml](.github/workflows/plan-cli.yml)
-with `contents: read`. Skip builds when its `version` output is empty. Otherwise
-keep the `notes-id` output for publication. Before 1.0, a
-breaking change increments the minor version.
-
 Wax plans CLI and npm releases from the full history and the latest immutable
 release. Keep `origin/main` and all tags available. The release tests compare
 Wax with [semantic-release](release/planner.fixture.ts). Set `WAX_PREVIEW` to
@@ -84,20 +78,16 @@ the absolute path of the Wax executable. Run `npm ci --prefix release --ignore-s
 and `npm run compare --prefix release`. The comparison requires the executable
 and reports its SHA-256 digest with the generated merge and planned version.
 
-Call [publish-cli.yml](.github/workflows/publish-cli.yml) from a `publish` job
-in `.github/workflows/release.yml` on pushes to `main`. Serialize release runs.
+Serialize release runs in `.github/workflows/release.yml`.
 Build and test without write access. Attest the tested archives in a separate job
 in the caller workflow. Enable immutable releases and protect version tags.
 Use this publisher with fewer than 999 visible releases so the draft fits in ten pages.
 
 Pass the `artifact-id` from `actions/upload-artifact` in this run. Put the
 tested `.tar.gz` or `.zip` archives and `SHA256SUMS` or `checksums.txt` at the artifact
-root. Pass `notes-id` from the planner and the same `tag`, `checksums` and
-`archives` as the [inspection job](#inspect-a-published-cli-release).
-For a [prepared payload](https://github.com/uinaf/wax#publish-from-github-actions),
-pass only `artifact-id`. Grant `contents: write`, `actions: read` and `attestations: read`.
+root. Grant `contents: write`, `actions: read` and `attestations: read`.
 The publisher verifies its own binary before checking the caller’s archives.
-It never checks out the caller. Run the read-only check below only when
+It never checks out the caller. Run the [independent inspection](#inspect-a-published-cli-release) only when
 `needs.publish.outputs.state == 'complete'`. If the final read of `main` sees
 a newer commit, the publisher returns `superseded`. Publication waits for the
 next eligible push. A push after that read can still leave the tag on the verified commit.
@@ -108,9 +98,10 @@ requires inspection. Never delete a draft, move a tag or rebuild to retry.
 Even a setup failure in the writer makes retries read-only. If no tag or draft
 exists, the next eligible push can release the pending changes.
 
-1. Stop further writes. Recover the original notes and archives by artifact ID.
-   For a flat artifact, repeat [`prepare`](https://github.com/uinaf/wax#publish-from-github-actions)
-   with the original input order. Compare the tag target with the run commit.
+1. Stop further writes. Recover the [original plan files](#recover-a-workflow-release)
+   and archives by artifact ID. For older flat artifacts, follow the pinned
+   revision’s `prepare` instructions with the original input order.
+   Compare the tag target with the run commit.
 2. Check each archive's build attestation against the caller workflow, commit
    and `refs/heads/main`. For a draft, check its ID against `Draft creation response ID` in the publisher log,
    its marker against the run ID and plan digest, and every upload against the plan.
@@ -261,8 +252,7 @@ concurrency:
 
 Release, publish, and deploy jobs in that workflow each take a job-level
 `release-${{ github.repository }}-main` group with `cancel-in-progress: false`
-and `queue: max`, and check out `github.sha`, as
-[`release-npm.yml`](.github/workflows/release-npm.yml) does. See
+and `queue: max`, and check out `github.sha`. See
 [`actions/scan`](.github/actions/scan/action.yml) for its Arbitre flags,
 and copy [`.github/arbitre.yaml`](.github/arbitre.yaml) to repositories that
 run `arbitre` directly. List custom runner labels there under
@@ -375,22 +365,7 @@ If neither exists, a maintainer can publish the original notes on the existing
 tag and verify the result with `gh release verify`. Stop on missing evidence
 or a mismatch. Never move the tag or rebuild under a reserved version.
 
-### Existing callers with a GitHub App
-
-```yaml
-release:
-  needs: [verify]
-  permissions:
-    contents: read
-    id-token: write
-  uses: uinaf/.github/.github/workflows/release-npm.yml@<sha> # vX.Y.Z
-  secrets:
-    UINAF_CI_APP_PRIVATE_KEY: ${{ secrets.UINAF_CI_APP_PRIVATE_KEY }}
-```
-
-- Keep the caller's workflow filename: npm trusted publishing checks it.
-- The caller's `release` Environment holds the `UINAF_CI_APP_CLIENT_ID`
-  variable and the `UINAF_CI_APP_PRIVATE_KEY` secret.
+Keep the caller's workflow filename: npm trusted publishing checks it.
 
 ## Sign a macOS binary
 
