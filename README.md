@@ -300,23 +300,33 @@ and `package.tgz` together from the original run. Each writer checks
 the original binding against the source commit and the pinned policy.
 
 For a public Vite+ package with an existing immutable stable release, use
-[publish-npm](.github/workflows/publish-npm.yml). It expects `@owner/repo`
-at the repository root and `.github/workflows/release.yml` on `main`.
-Only [uinaf/react-json-logic](https://github.com/uinaf/react-json-logic)
-publishes `react-json-logic` from `packages/react-json-logic` through
-`.github/workflows/ci.yml`. Configure npm trusted publishing for the caller
+[publish-npm](.github/workflows/publish-npm.yml). Set `package` to the exact
+scoped or unscoped name. Set `packageDirectory` for a workspace package,
+or omit it at the repository root. Configure npm trusted publishing for the caller
 file, the `release` environment and direct publication.
 The package builds with `prepublishOnly` or `prepack`. Export the root or
 provide CLI commands through `bin`. The install trial imports JavaScript and
 JSON, reads CSS and checks each installed command's target and syntax.
-The read-only packaging job also runs `design-check --help`, checks `workspace-kit --version`
-against the planned version and runs `plugincheck`, `rulecheck` and `skillcheck lint`
-on sample files. These commands run with Node network access disabled.
+For a package with `bin`, provide `.github/test-installed.mjs` in the caller.
+Its default export runs only in the read-only packaging job. It receives the
+temporary consumer directory, a helper for running installed commands and
+the planned version. The helper accepts only declared commands and runs them
+without network access or inherited environment variables. The test module
+itself has the same access as the package build.
+
+```js
+import assert from "node:assert/strict";
+
+export default function testInstalled(_consumer, run, version) {
+  assert.equal(run("example", "--version"), version);
+}
+```
+
 If the last read of `main` sees a newer commit, publication waits for the next
 eligible push. GitHub reads the branch and creates the tag separately. A push
 between those calls leaves the tag on the verified commit.
 
-For design, workspace-kit and agent-plugin-stuff, use a `BREAKING CHANGE:`
+For tracks with the Angular preset, use a `BREAKING CHANGE:`
 footer. Their Angular parser ignores `feat!:` alone. `[skip release]` and
 `[release skip]` exclude a commit from version selection.
 

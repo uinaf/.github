@@ -3,15 +3,23 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-export function packageTarget(repository: string) {
-  if (repository === "uinaf/react-json-logic") {
-    return {
-      name: "react-json-logic",
-      directory: "packages/react-json-logic",
-      workflow: ".github/workflows/ci.yml",
-    };
+export function packageTarget(repository: string, config: unknown) {
+  assert(config && typeof config === "object" && "version" in config && config.version === 1);
+  assert("tracks" in config && Array.isArray(config.tracks));
+  const tracks = config.tracks.filter(track => track.name === "stable");
+  assert.equal(tracks.length, 1);
+  const { package: name, packageDirectory: directory = "." } = tracks[0];
+  const { grants } = JSON.parse(readFileSync(new URL("./npm-authority.json", import.meta.url), "utf8"));
+  const matches = grants.filter((g: Record<string, unknown>) =>
+    g.repo === repository && g.track === "stable" && g.operation === "npm");
+  assert.equal(matches.length, 1, "Missing or ambiguous npm grant");
+  assert.equal(name, matches[0].package);
+  assert(typeof name === "string" && /^(@[a-z0-9_][a-z0-9_.-]*\/)?[a-z0-9_][a-z0-9_.-]*$/.test(name));
+  if (Object.hasOwn(tracks[0], "packageDirectory")) {
+    assert(typeof directory === "string" && directory.length <= 512 &&
+      directory.split("/").every(part => /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(part)));
   }
-  return { name: `@${repository.toLowerCase()}`, directory: ".", workflow: ".github/workflows/release.yml" };
+  return { name, directory, workflow: `.github/workflows/${matches[0].workflow}` };
 }
 
 export function target() {
@@ -19,7 +27,9 @@ export function target() {
   assert.equal(process.env.GITHUB_REF, "refs/heads/main");
   assert(repository && /^[\w-]+\/[\w-][\w.-]*$/.test(repository));
   assert(sha && /^[a-f0-9]{40}$/.test(sha));
-  return { repository, sha, ...packageTarget(repository) };
+  const pkg = packageTarget(repository, JSON.parse(readFileSync("project/wax.json", "utf8")));
+  assert.equal(process.env.GITHUB_WORKFLOW_REF, `${repository}/${pkg.workflow}@refs/heads/main`);
+  return { repository, sha, ...pkg };
 }
 
 export function stable(version: string) {

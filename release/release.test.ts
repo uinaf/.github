@@ -134,7 +134,7 @@ function finalize(t: TestContext, scenario: string, repository = repo, packageNa
     SCENARIO: scenario,
     OPERATION: operation,
     GITHUB_ACTIONS: "true",
-    GITHUB_WORKFLOW_REF: `${repository}/${packageTarget(repository).workflow}@refs/heads/main`,
+    GITHUB_WORKFLOW_REF: `${repository}/.github/workflows/${repository === "uinaf/react-json-logic" ? "ci" : "release"}.yml@refs/heads/main`,
     NOTES_DIGEST: "sha256:" + createHash("sha256").update("## Changes\n\nReleased ✓\n").digest("hex"),
     GITHUB_RUN_ID: "123",
     GH_TOKEN: "fixture",
@@ -571,18 +571,22 @@ test("publish the tested tarball once and reject mismatched registry bytes", npm
 
 test("only uinaf/react-json-logic publishes the unscoped workspace package through CI", npmTest, (t) => {
   const repository = "uinaf/react-json-logic";
-  assert.deepEqual(packageTarget(repository), {
+  const workspace = { name: "stable", package: "react-json-logic", packageDirectory: "packages/react-json-logic" };
+  const config = { version: 1, tracks: [workspace] };
+  assert.deepEqual(packageTarget(repository, config), {
     name: "react-json-logic",
     directory: "packages/react-json-logic",
     workflow: ".github/workflows/ci.yml",
   });
   for (const other of ["fork/react-json-logic", "uinaf/react-json-logic-next", "uinaf/React-Json-Logic"]) {
-    assert.deepEqual(packageTarget(other), {
-      name: `@${other.toLowerCase()}`,
-      directory: ".",
-      workflow: ".github/workflows/release.yml",
-    });
+    assert.throws(() => packageTarget(other, config), /npm grant/);
   }
+  assert.deepEqual(packageTarget("uinaf/design", { version: 1, tracks: [{ name: "stable", package: "@uinaf/design" }] }),
+    { name: "@uinaf/design", directory: ".", workflow: ".github/workflows/release.yml" });
+  for (const packageDirectory of ["", ".", "..", "a/../b", "/tmp", "a//b", "a\\b", null]) {
+    assert.throws(() => packageTarget(repository, { version: 1, tracks: [{ ...workspace, packageDirectory }] }));
+  }
+  assert.throws(() => packageTarget("uinaf/design", config));
   const result = finalize(t, "workspace", repository, "react-json-logic");
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(result.events, ["create", "verify"]);
@@ -713,6 +717,13 @@ test("build the unscoped workspace and install its versioned archive offline", (
   commit("feat: initial");
   git("tag", "v1.0.0");
   const sha = commit("fix: package the workspace");
+  mkdirSync(join(project, ".github"), { recursive: true });
+  writeFileSync(join(project, ".github/test-installed.mjs"), `export default function check(dir, run, version) {
+    if (version !== "1.0.1" || run("react-json-logic") !== "") throw Error("Unexpected installation");
+  }`);
+  writeFileSync(join(project, "wax.json"), JSON.stringify({
+    version: 1, tracks: [{ name: "stable", package: "react-json-logic", packageDirectory: "packages/react-json-logic" }],
+  }));
   writeFileSync(join(root, "package.json"), JSON.stringify({
     name: "react-json-logic", version: "1.0.0", exports: "./entry.mjs", bin: "./entry.mjs",
     publishConfig: { access: "public" },
@@ -732,6 +743,7 @@ test("build the unscoped workspace and install its versioned archive offline", (
     PATH: process.env.PATH, HOME: cwd, TMPDIR: cwd, SCENARIO: "pack", GH_TOKEN: "planning-fixture",
     PREVIOUS: "v1.0.0", VERSION: "1.0.1", NOTES_DIGEST: `sha256:${createHash("sha256").update(notes).digest("hex")}`,
     GITHUB_REPOSITORY: "uinaf/react-json-logic", GITHUB_SHA: sha, GITHUB_REF: "refs/heads/main", GITHUB_OUTPUT: output,
+    GITHUB_WORKFLOW_REF: "uinaf/react-json-logic/.github/workflows/ci.yml@refs/heads/main",
   } });
   pack();
   assert.equal(readFileSync(join(cwd, "events"), "utf8"), "run prepublishOnly\nrun prepack\npack --ignore-scripts\n");
@@ -739,6 +751,16 @@ test("build the unscoped workspace and install its versioned archive offline", (
   rmSync(output);
   writeFileSync(join(cwd, "notes.md"), "changed");
   assert.throws(pack, /Release notes changed during packaging/);
+  assert(!existsSync(output));
+  writeFileSync(join(cwd, "notes.md"), notes);
+  rmSync(join(project, ".github/test-installed.mjs"));
+  assert.throws(pack, /test-installed\.mjs/);
+  assert(!existsSync(output));
+  const manifest = join(root, "package.json");
+  copyFileSync(manifest, join(cwd, "outside.json"));
+  rmSync(manifest);
+  symlinkSync(join(cwd, "outside.json"), manifest);
+  assert.throws(pack, /Package manifest must stay in the checkout/);
   assert(!existsSync(output));
 });
 
@@ -1037,13 +1059,17 @@ test("only known package commands run, offline, with the stamped version and rea
   }
   const workspace = "@uinaf/workspace-kit";
   const bin = cli(workspace, "workspace-kit", `assert.deepEqual(process.argv.slice(2), ["--version"]); console.log("1.2.3");`);
-  await assert.rejects(smoke(dir, workspace, undefined, bin, "1.2.4"), /Unexpected workspace-kit version/);
-  await smoke(dir, workspace, undefined, bin, "1.2.3");
+  const versionTrial = (_dir: string, run: (...args: string[]) => string, version: string) => {
+    assert.equal(run("workspace-kit", "--version"), version, "Unexpected workspace-kit version");
+  };
+  await assert.rejects(smoke(dir, workspace, undefined, bin, "1.2.4", versionTrial), /Unexpected workspace-kit version/);
+  await smoke(dir, workspace, undefined, bin, "1.2.3", versionTrial);
   const design = "@uinaf/design";
   const help = cli(design, "design-check", `assert.deepEqual(process.argv.slice(2), ["--help"]); console.log("design-check");`);
   const other = cli(design, "other", "process.exit(1);");
-  await smoke(dir, design, undefined, { ...help, ...other });
-  await assert.rejects(smoke(dir, design, undefined, other), /design-check/);
+  const helpTrial = (_dir: string, run: (...args: string[]) => string) => assert.match(run("design-check", "--help"), /\bdesign-check\b/);
+  await smoke(dir, design, undefined, { ...help, ...other }, "1.2.3", helpTrial);
+  await assert.rejects(smoke(dir, design, undefined, other, "1.2.3", helpTrial), /design-check/);
   const agent = "@uinaf/agent-plugin-stuff";
   const lint = {
     ...cli(agent, "plugincheck", `assert.equal(process.argv.length, 2); console.log("1 skill(s), 1 rule(s)");`),
@@ -1051,9 +1077,18 @@ test("only known package commands run, offline, with the stamped version and rea
     ...cli(agent, "skillcheck", `assert.deepEqual(process.argv.slice(2), ["lint"]);
       assert.match(readFileSync("skills/example/SKILL.md", "utf8"), /name: example/); console.log("1 package(s)");`),
   };
-  await smoke(dir, agent, undefined, lint);
+  const lintTrial = (consumer: string, run: (...args: string[]) => string) => {
+    mkdirSync(join(consumer, "rules"), { recursive: true });
+    mkdirSync(join(consumer, "skills/example"), { recursive: true });
+    writeFileSync(join(consumer, "rules/example.md"), "Check the build.\n");
+    writeFileSync(join(consumer, "skills/example/SKILL.md"), "---\nname: example\ndescription: Check the build.\n---\nRun the build.\n");
+    assert.match(run("plugincheck"), /\b1 skill.*\b1 rule/);
+    assert.match(run("rulecheck"), /\b1 rule/);
+    assert.match(run("skillcheck", "lint"), /\b1 package/);
+  };
+  await smoke(dir, agent, undefined, lint, "1.2.3", lintTrial);
   writeFileSync(join(modules, agent, "skillcheck.mjs"), 'console.log("0 package(s)");');
-  await assert.rejects(smoke(dir, agent, undefined, lint), /package/);
+  await assert.rejects(smoke(dir, agent, undefined, lint, "1.2.3", lintTrial), /package/);
 });
 
 test("bind npm provenance to the caller workflow, commit and archive", npmTest, (t) => {
