@@ -6,10 +6,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const repo = "uinaf/wax";
-const version = "0.19.0";
-const commit = "02a8b657a630661f6d77e23642ca4491d523fb1d";
+const version = "0.23.0";
+const commit = "be8f6206f19aafc15612a63996be5ea9338c7a20";
 const archive = `wax-${version}-linux-x64.tar.gz`;
-const digest = "8e2489714285e01a5f909657ac8a071aff726ea888f6aabeffce5daa8e63bac4";
+const digest = "6763cbaa92905ae6cd345daaccf16db59ba439081fc070f6e2a6a69e81e9d0ee";
 
 export function verifyArchive(bytes: Buffer) {
   assert.equal(createHash("sha256").update(bytes).digest("hex"), digest, "Unexpected wax archive");

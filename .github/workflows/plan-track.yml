@@ -1,0 +1,58 @@
+name: Plan a Wax track
+
+on:
+  workflow_call:
+    outputs:
+      version:
+        value: ${{ jobs.plan.outputs.version }}
+      binding:
+        value: ${{ jobs.plan.outputs.binding }}
+      notes-id:
+        value: ${{ jobs.plan.outputs.notes-id }}
+
+permissions: {}
+
+jobs:
+  plan:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      binding: ${{ steps.plan.outputs.binding_digest }}
+      notes-id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: project
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: tools
+          sparse-checkout: scripts
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.15.1
+          package-manager-cache: false
+      - run: node tools/scripts/wax.ts install-preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - id: plan
+        run: '"$RUNNER_TEMP/wax-preview" plan-track stable project'
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - id: upload
+        if: steps.plan.outputs.version != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: notes-${{ github.run_attempt }}
+          path: |
+            binding.json
+            notes.md
+          if-no-files-found: error
