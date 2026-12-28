@@ -81,7 +81,8 @@ and reports its SHA-256 digest with the generated merge and planned version.
 Serialize release runs in `.github/workflows/release.yml`.
 Build and test without write access. Attest the tested archives in a separate job
 in the caller workflow. Enable immutable releases and protect version tags.
-Use this publisher with fewer than 999 visible releases so the draft fits in ten pages.
+Keep fewer than 4,999 visible releases so the draft fits in 50 pages.
+Wax also checks the read budget for the archive count before creating a tag.
 
 Pass the `artifact-id` from `actions/upload-artifact` in this run. Put the
 tested `.tar.gz` or `.zip` archives and `SHA256SUMS` or `checksums.txt` at the artifact
