@@ -110,11 +110,7 @@ if (import.meta.main && process.argv[2] === "install-preview") {
   const cwd = mkdtempSync(join(tmpdir(), "wax-"));
   try {
     install(cwd);
-    if (process.argv[2] === "plan") {
-      const kind = process.argv[3];
-      assert(kind === "cli" || kind === "npm");
-      execFileSync(join(cwd, "wax"), ["plan", kind, "project"], { stdio: "inherit", timeout: 180_000 });
-    } else if (container) {
+    if (container) {
       execFileSync(join(cwd, "wax"), container, { stdio: "inherit", timeout: 360_000 });
       if (process.env.ARTIFACT_TYPE) {
         verifyArtifactTags(container, process.env.ARTIFACT_TYPE);
@@ -143,7 +139,16 @@ if (import.meta.main && process.argv[2] === "install-preview") {
         execFileSync(join(cwd, "wax"), ["formula", process.argv[3]], { stdio: "inherit", timeout: 480_000 });
       }
     } else if (["inspect-npm", "decide-npm", "reserve-npm", "finalize-npm"].includes(process.argv[2])) {
-      execFileSync(join(cwd, "wax"), [process.argv[2]], { stdio: "inherit" });
+      const [command, ...pins] = process.argv.slice(2);
+      if (!pins.length && (command === "inspect-npm" || command === "decide-npm")) {
+        // Historical checks have no reservation, including on older Wax releases.
+        const env = { ...process.env };
+        delete env.RESERVED_ATTEMPT;
+        execFileSync(join(cwd, "wax"), [command], { stdio: "inherit", env });
+      } else {
+        assert.equal(pins.length, 2, "Expected npm policy and binding digests");
+        execFileSync(join(cwd, "wax"), [command, ...pins], { stdio: "inherit" });
+      }
     } else {
       assert.equal(process.argv.length, 2);
       const { GITHUB_REPOSITORY, GITHUB_SHA, TAG, CHECKSUMS, ARCHIVES, VERIFIED_PLAN } = process.env;
