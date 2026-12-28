@@ -21,6 +21,7 @@ jobs:
       version: ${{ steps.plan.outputs.version }}
       previous: ${{ steps.plan.outputs.previous }}
       notes_digest: ${{ steps.plan.outputs.notes_digest }}
+      binding: ${{ steps.plan.outputs.binding_digest }}
       digest: ${{ steps.pack.outputs.digest }}
       id: ${{ steps.upload.outputs.artifact-id }}
     steps:
@@ -44,8 +45,12 @@ jobs:
           path: project
           persist-credentials: false
           fetch-depth: 0
+      - &install
+        run: node tools/scripts/wax.ts install-preview
+        env:
+          GH_TOKEN: ${{ github.token }}
       - id: plan
-        run: node tools/scripts/wax.ts plan npm
+        run: '"$RUNNER_TEMP/wax-preview" plan-track stable project'
         env:
           GH_TOKEN: ${{ github.token }}
       - if: steps.plan.outputs.version != ''
@@ -72,6 +77,7 @@ jobs:
           path: |
             package.tgz
             notes.md
+            binding.json
 
   tag:
     needs: package
@@ -86,10 +92,21 @@ jobs:
     steps:
       - *node
       - *tools
+      - *install
+      - &authority
+        run: cp tools/release/npm-authority.json authority.json
+      - &payload
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.package.outputs.id }}
+          path: payload
+          merge-multiple: true
       - id: reserve
         name: Reserve npm tag
-        run: node tools/scripts/wax.ts reserve-npm
+        run: '"$RUNNER_TEMP/wax-preview" reserve-npm "$POLICY" "$BINDING"'
         env: &candidate
+          POLICY: sha256:93807e4d2659c2027323718c26843fe676cde56441459b8160aa6f08389d2fcd
+          BINDING: ${{ needs.package.outputs.binding }}
           GH_TOKEN: ${{ github.token }}
           SIGNER_SHA: ${{ job.workflow_sha }}
           VERSION: ${{ needs.package.outputs.version }}
@@ -113,14 +130,11 @@ jobs:
     steps:
       - *node
       - *tools
-      - &payload
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          artifact-ids: ${{ needs.package.outputs.id }}
-          path: payload
-          merge-multiple: true
+      - *install
+      - *authority
+      - *payload
       - id: decide
-        run: node tools/scripts/wax.ts decide-npm
+        run: '"$RUNNER_TEMP/wax-preview" decide-npm "$POLICY" "$BINDING"'
         env: *candidate
       - name: Publish tested npm archive
         if: steps.decide.outputs.state == 'eligible'
@@ -134,15 +148,11 @@ jobs:
       contents: read
     steps:
       - *node
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ job.workflow_repository }}
-          ref: ${{ job.workflow_sha }}
-          path: tools
-          sparse-checkout: scripts
-          persist-credentials: false
+      - *tools
+      - *install
+      - *authority
       - *payload
-      - run: node tools/scripts/wax.ts inspect-npm
+      - run: '"$RUNNER_TEMP/wax-preview" inspect-npm "$POLICY" "$BINDING"'
         env: *candidate
 
   github:
@@ -154,7 +164,9 @@ jobs:
     steps:
       - *node
       - *tools
+      - *install
+      - *authority
       - *payload
       - name: Finalize npm release
-        run: node tools/scripts/wax.ts finalize-npm
+        run: '"$RUNNER_TEMP/wax-preview" finalize-npm "$POLICY" "$BINDING"'
         env: *candidate
