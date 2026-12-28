@@ -198,7 +198,10 @@ Only `sign-app` gets the Apple credentials. Only `update-cask` gets the tap key.
 
 Pass the signed artifact ID through installation, attestation and publication.
 After inspection, call [update-cask](.github/workflows/update-cask.yml) with
-that ID and the planned version. If the tap advances during audit, inspect
+that ID, the planned version and the original planner's `notes-id` and
+`binding`. Preparation checks the signed bytes against the release.
+Wax verifies the pinned cask grant during preparation, staging and
+signed readback. If the tap advances during audit, inspect
 the current cask before retrying. Never repeat publication to repair the tap.
 
 ## Inspect a published CLI release
