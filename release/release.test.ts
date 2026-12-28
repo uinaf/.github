@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { data, Evaluator, Lexer, Parser } from "@actions/expressions";
 import { load } from "js-yaml";
 import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -155,6 +156,90 @@ function finalize(t: TestContext, scenario: string, repository = repo, packageNa
 }
 
 const npmTest = nativeTest;
+
+function formulaPolicy(source: string) {
+  function field(value: unknown, key: string): unknown {
+    assert(value && typeof value === "object" && Object.hasOwn(value, key), key);
+    return Reflect.get(value, key);
+  }
+  const workflow = load(source);
+  const inputs = field(field(field(workflow, "on"), "workflow_call"), "inputs");
+  assert(inputs && typeof inputs === "object");
+  assert.deepEqual(Object.keys(inputs), ["version"]);
+  const jobs = field(workflow, "jobs");
+  const prepare = field(jobs, "prepare");
+  const audit = field(jobs, "audit");
+  const write = field(jobs, "write");
+  function repository(job: unknown, action: string) {
+    const steps = field(job, "steps");
+    assert(Array.isArray(steps));
+    const matches = steps.filter(step => step.uses?.startsWith(action) && step.with?.path === "homebrew-tap");
+    assert.equal(matches.length, 1);
+    const options = field(matches[0], "with");
+    assert.equal(field(options, action === "actions/checkout@" ? "ref" : "branch"), "main");
+    return field(options, "repository");
+  }
+  const checkout = repository(prepare, "actions/checkout@");
+  const stage = repository(write, "actions/checkout@");
+  const push = repository(write, "pgaskin/push-signed-commits@");
+  return (github: Record<string, string>) => {
+    const context = new data.Dictionary({ key: "github", value: new data.Dictionary(
+      ...Object.entries(github).map(([key, value]) => ({ key, value: new data.StringData(value) })),
+    ) });
+    function evaluate(expression: unknown) {
+      assert(typeof expression === "string");
+      const tokens = new Lexer(expression.replace(/^\$\{\{|\}\}$/g, "")).lex().tokens;
+      return new Evaluator(new Parser(tokens, ["github"], []).parse(), context).evaluate().coerceString();
+    }
+    if (evaluate(field(prepare, "if")) !== "true") return null;
+    const destination = evaluate(checkout);
+    const tap = evaluate(field(field(audit, "env"), "TAP"));
+    if (evaluate(field(write, "if")) !== "true") return { destination, tap, writer: null };
+    assert.equal(evaluate(stage), destination);
+    return { destination, tap, writer: push };
+  };
+}
+
+test("formula callers stay within their authorized checkout, audit and signed destination", () => {
+  const source = readFileSync(join(import.meta.dirname, "../.github/workflows/update-formula.yml"), "utf8");
+  const live = formulaPolicy(source);
+  const release = (repository: string) => ({
+    repository, event_name: "push", ref: "refs/heads/main",
+    workflow_ref: `${repository}/.github/workflows/release.yml@refs/heads/main`,
+  });
+  for (const tool of ["recall", "git-ship"]) {
+    assert.deepEqual(live(release(`uinaf/${tool}`)), {
+      destination: "uinaf/homebrew-tap", tap: "uinaf/tap", writer: "uinaf/homebrew-tap",
+    });
+  }
+  const canary = {
+    repository: "uinaf/homebrew-wax-canary", repository_id: "1514157212",
+    event_name: "workflow_dispatch", ref: "refs/heads/main",
+    workflow_ref: "uinaf/homebrew-wax-canary/.github/workflows/formula.yml@refs/heads/main",
+  };
+  assert.deepEqual(live(canary), { destination: canary.repository, tap: "uinaf/wax-canary", writer: null });
+  assert.equal(live({ ...canary, repository_id: "123" }), null);
+  assert.equal(live({ ...canary, event_name: "push" }), null);
+
+  for (const [owner, other] of [["east", "west"], ["west", "east"]]) {
+    const caller = release(`fixture-${owner}/recall`);
+    const foreign = release(`fixture-${other}/recall`);
+    const destination = `${owner}-packages/homebrew-tools`;
+    const tap = `${owner}-packages/tools`;
+    const policy = formulaPolicy(source
+      .replaceAll("uinaf/recall", caller.repository)
+      .replaceAll("uinaf/git-ship", `fixture-${owner}/git-ship`)
+      .replaceAll("uinaf/homebrew-tap", destination)
+      .replaceAll("uinaf/tap", tap));
+    assert.equal(live(caller), null);
+    assert.deepEqual(policy(caller), { destination, tap, writer: destination });
+    for (const denied of [
+      foreign, release("uinaf/recall"), release("uinaf/git-ship"), { ...caller, workflow_ref: foreign.workflow_ref },
+      { ...caller, repository: foreign.repository }, { ...caller, event_name: "pull_request" },
+      { ...caller, ref: "refs/heads/topic" }, { ...caller, workflow_ref: caller.workflow_ref.replace("release", "other") },
+    ]) assert.equal(policy(denied), null);
+  }
+});
 
 test("only an audited, freshly staged formula can reach the signed push", () => {
   const source = readFileSync(join(import.meta.dirname, "../.github/workflows/update-formula.yml"), "utf8");
