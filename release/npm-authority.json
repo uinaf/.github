@@ -1,0 +1,103 @@
+{
+  "version": 1,
+  "grants": [
+    {
+      "repo": "uinaf/agent-plugin-stuff",
+      "repositoryId": 1337096362,
+      "track": "stable",
+      "workflow": "release.yml",
+      "event": "push",
+      "signer": "uinaf/.github/.github/workflows/publish-npm.yml",
+      "operation": "npm",
+      "package": "@uinaf/agent-plugin-stuff",
+      "destination": "",
+      "target": "",
+      "targetId": 0,
+      "path": ""
+    },
+    {
+      "repo": "uinaf/design",
+      "repositoryId": 1327747420,
+      "track": "stable",
+      "workflow": "release.yml",
+      "event": "push",
+      "signer": "uinaf/.github/.github/workflows/publish-npm.yml",
+      "operation": "npm",
+      "package": "@uinaf/design",
+      "destination": "",
+      "target": "",
+      "targetId": 0,
+      "path": ""
+    },
+    {
+      "repo": "uinaf/oxlint-config",
+      "repositoryId": 1475459935,
+      "track": "stable",
+      "workflow": "release.yml",
+      "event": "push",
+      "signer": "uinaf/.github/.github/workflows/publish-npm.yml",
+      "operation": "npm",
+      "package": "@uinaf/oxlint-config",
+      "destination": "",
+      "target": "",
+      "targetId": 0,
+      "path": ""
+    },
+    {
+      "repo": "uinaf/oxlint-plugin-no-comments",
+      "repositoryId": 1440162934,
+      "track": "stable",
+      "workflow": "release.yml",
+      "event": "push",
+      "signer": "uinaf/.github/.github/workflows/publish-npm.yml",
+      "operation": "npm",
+      "package": "@uinaf/oxlint-plugin-no-comments",
+      "destination": "",
+      "target": "",
+      "targetId": 0,
+      "path": ""
+    },
+    {
+      "repo": "uinaf/react-json-logic",
+      "repositoryId": 77840024,
+      "track": "stable",
+      "workflow": "ci.yml",
+      "event": "push",
+      "signer": "uinaf/.github/.github/workflows/publish-npm.yml",
+      "operation": "npm",
+      "package": "react-json-logic",
+      "destination": "",
+      "target": "",
+      "targetId": 0,
+      "path": ""
+    },
+    {
+      "repo": "uinaf/wax-canary-npm",
+      "repositoryId": 1514157223,
+      "track": "stable",
+      "workflow": "release.yml",
+      "event": "push",
+      "signer": "uinaf/.github/.github/workflows/publish-npm.yml",
+      "operation": "npm",
+      "package": "@uinaf/wax-canary-npm",
+      "destination": "",
+      "target": "",
+      "targetId": 0,
+      "path": ""
+    },
+    {
+      "repo": "uinaf/workspace-kit",
+      "repositoryId": 1306313814,
+      "track": "stable",
+      "workflow": "release.yml",
+      "event": "push",
+      "signer": "uinaf/.github/.github/workflows/publish-npm.yml",
+      "operation": "npm",
+      "package": "@uinaf/workspace-kit",
+      "destination": "",
+      "target": "",
+      "targetId": 0,
+      "path": ""
+    }
+  ]
+}
