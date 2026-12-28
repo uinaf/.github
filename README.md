@@ -110,8 +110,9 @@ immutable release before updating Homebrew.
 
 ## Update a CLI formula
 
-Both [primary](https://github.com/uinaf/homebrew-wax-canary) and
-[secondary](https://github.com/uinaf/homebrew-wax-canary-secondary) taps dispatch
+The [primary](https://github.com/uinaf/homebrew-wax-canary),
+[secondary](https://github.com/uinaf/homebrew-wax-canary-secondary) and
+[cross-owner](https://github.com/altaywtf/homebrew-wax-canary) taps dispatch
 `formula.yml` on main through [review-formula.yml](.github/workflows/review-formula.yml).
 Wax selects the destination before checkout. Each tap must reject the other
 checkout before it can sign its own `wax-review` branch with its repository

@@ -41,16 +41,16 @@ jobs:
       attestations: read
       contents: write
     env:
-      ARCHIVE: wax-0.18.0-linux-x64.tar.gz
+      ARCHIVE: wax-0.19.0-linux-x64.tar.gz
       GH_REPO: uinaf/wax
     steps:
-      - run: gh release download v0.18.0 --pattern "$ARCHIVE"
+      - run: gh release download v0.19.0 --pattern "$ARCHIVE"
         env: &auth
           GH_TOKEN: ${{ github.token }}
-      - run: sha256sum --check <<< '4ea6c7b9e20835b52740cf1b7b100a4ee0da922b0219b6ed7ac938a8a29849c9  wax-0.18.0-linux-x64.tar.gz'
-      - run: gh release verify-asset v0.18.0 "$ARCHIVE"
+      - run: sha256sum --check <<< '8e2489714285e01a5f909657ac8a071aff726ea888f6aabeffce5daa8e63bac4  wax-0.19.0-linux-x64.tar.gz'
+      - run: gh release verify-asset v0.19.0 "$ARCHIVE"
         env: *auth
-      - run: gh attestation verify "$ARCHIVE" -R "$GH_REPO" --source-ref refs/heads/main --source-digest b276099aee25a597f41804bb15204c2c97b9191a --signer-workflow uinaf/wax/.github/workflows/release.yml
+      - run: gh attestation verify "$ARCHIVE" -R "$GH_REPO" --source-ref refs/heads/main --source-digest 02a8b657a630661f6d77e23642ca4491d523fb1d --signer-workflow uinaf/wax/.github/workflows/release.yml
         env: *auth
       - run: tar -xzf "$ARCHIVE" wax
       - run: test "$ARTIFACT_ID" -gt 0

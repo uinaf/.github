@@ -233,6 +233,7 @@ test("formula callers stay within their authorized checkout, audit and signed de
     ["uinaf/git-ship", "1504674175", "uinaf/homebrew-tap", "1162945096"],
     ["uinaf/homebrew-wax-canary", "1514157212", "uinaf/homebrew-wax-canary", "1514157212"],
     ["uinaf/homebrew-wax-canary-secondary", "1514482893", "uinaf/homebrew-wax-canary-secondary", "1514482893"],
+    ["altaywtf/homebrew-wax-canary", "1514727698", "altaywtf/homebrew-wax-canary", "1514727698"],
   ]) {
     const review = repository === destination;
     const caller = {
@@ -257,6 +258,11 @@ test("formula callers stay within their authorized checkout, audit and signed de
     assert.deepEqual(route, { destination, tap, writer: review ? "review" : "app" });
     assert.deepEqual(live(caller, route), { destination, tap, writer: destination });
     assert.equal(live(caller, { ...route, destination: "other/homebrew-tap" }), null);
+    if (review) {
+      const foreign = repository.startsWith("altaywtf/") ? "uinaf/homebrew-wax-canary" : "altaywtf/homebrew-wax-canary";
+      assert.equal(live(caller, { ...route, destination: foreign }), null);
+      assert.equal(live({ ...caller, repository: foreign, workflow_ref: caller.workflow_ref.replace(repository, foreign) }, route), null);
+    }
     for (const change of [{ repository_id: "1" }, { event_name: "pull_request" }, { ref: "refs/heads/topic" },
       { workflow_ref: "other" }, { repository: "fixture-east/recall" }]) {
       assert.equal(live({ ...caller, ...change }, route), null);
