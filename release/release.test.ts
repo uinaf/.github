@@ -157,6 +157,37 @@ function finalize(t: TestContext, scenario: string, repository = repo, packageNa
 
 const npmTest = nativeTest;
 
+test("cask staging restores the planner and only pushes a changed, audited proposal", () => {
+  type Step = { run: string; if: string; env: Record<string, string>; with: Record<string, string> };
+  type Job = { if: string; env: Record<string, string>; steps: Step[] };
+  const workflow = load(readFileSync(join(import.meta.dirname, "../.github/workflows/update-cask.yml"), "utf8")) as {
+    jobs: { prepare: Job; write: Job };
+  };
+  const { prepare, write } = workflow.jobs;
+  const pin = `sha256:${createHash("sha256").update(readFileSync(join(import.meta.dirname, "authority.json"))).digest("hex")}`;
+  assert.match(prepare.if, /github.repository_id == '1330848886'/);
+  assert.match(write.if, /needs.prepare.outputs.destination == 'uinaf\/homebrew-tap'/);
+  for (const job of [prepare, write]) {
+    assert.deepEqual(job.env, { POLICY: pin, BINDING: "${{ inputs.binding }}", VERSION: "${{ inputs.version }}" });
+    const steps = job.steps;
+    const notes = steps.findIndex(s => s.with?.path === "payload");
+    assert(notes > 0 && notes < steps.findIndex(s => s.run?.startsWith("node scripts/wax.ts cask")));
+    assert.deepEqual(steps[notes].with, { "artifact-ids": "${{ inputs.notes-id }}", path: "payload", "merge-multiple": true });
+  }
+  assert.deepEqual(prepare.steps.map(s => s.run).filter(cmd => cmd?.startsWith("node ")),
+    ["node scripts/cask.ts check", "node scripts/wax.ts cask route", "node scripts/cask.ts verify-signed", "node scripts/wax.ts cask prepare"]);
+  const [stage, push, readback] = write.steps.slice(-3);
+  assert.equal(stage.run, "node scripts/wax.ts cask stage");
+  assert.equal(stage.env.ORIGINAL, "${{ needs.prepare.outputs.original }}");
+  assert.equal(stage.env.PROPOSAL, "${{ needs.prepare.outputs.proposal }}");
+  assert.equal(push.if, "steps.stage.outputs.state == 'changed'");
+  assert.equal(push.with.repository, "uinaf/homebrew-tap");
+  assert.equal(readback.if, push.if);
+  assert.equal(readback.run, "node scripts/wax.ts cask readback");
+  assert.equal(readback.env.BASE, "${{ steps.stage.outputs.base }}");
+  assert.equal(readback.env.TAP_OID, "${{ steps.commit.outputs.pushed-oid }}");
+});
+
 function formulaPolicy(source: string, reviewSource: string) {
   function field(value: unknown, key: string): unknown {
     assert(value && typeof value === "object" && Object.hasOwn(value, key), key);

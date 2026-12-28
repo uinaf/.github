@@ -151,7 +151,17 @@ if (import.meta.main) {
     assert(VERSION && /^\d+\.\d+\.\d+$/.test(VERSION));
     assert.equal(run("git", "ship", "version"), `git-ship ${VERSION}`);
   } else if (mode === "check") check(process.env);
-  else if (mode === "prepare") {
+  else if (mode === "verify-signed") {
+    assert(VERSION && GITHUB_SHA);
+    const cwd = mkdtempSync(join(tmpdir(), "signed-"));
+    try {
+      install(cwd);
+      wax(cwd, "verify", repo, `v${VERSION}`, GITHUB_SHA, "SHA256SUMS", `slopwake-${VERSION}-macos-universal.zip`);
+      verifySigned("signed", readFileSync(join(cwd, "verified.json"), "utf8"), GITHUB_SHA, VERSION);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  } else if (mode === "prepare") {
     assert(VERSION && GITHUB_SHA && GITHUB_OUTPUT);
     prepare(VERSION, GITHUB_SHA, GITHUB_OUTPUT);
   } else {
