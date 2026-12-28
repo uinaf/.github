@@ -1,8 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { accessSync, appendFileSync, constants, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { accessSync, appendFileSync, constants, mkdtempSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { digest, stable, target, verifyArchive } from "./archive.ts";
@@ -18,7 +18,9 @@ function commands(name: string, bin: unknown) {
   }));
 }
 
-function trial(consumer: string, name: string, targets: ReturnType<typeof commands>, version?: string) {
+type Trial = (consumer: string, run: (command: string, ...args: string[]) => string, version: string) => void | Promise<void>;
+
+function trial(consumer: string, targets: ReturnType<typeof commands>, version: string, check: Trial) {
   const run = (command: string, ...args: string[]) => {
     assert(targets && Object.hasOwn(targets, command), `Missing command: ${command}`);
     const installed = join(consumer, "node_modules/.bin", command);
@@ -26,23 +28,10 @@ function trial(consumer: string, name: string, targets: ReturnType<typeof comman
       cwd: consumer, env: {}, encoding: "utf8", timeout: 10_000, killSignal: "SIGKILL", maxBuffer: 64 * 1024,
     }).trim();
   };
-  if (name === "@uinaf/design") assert.match(run("design-check", "--help"), /\bdesign-check\b/);
-  if (name === "@uinaf/workspace-kit") {
-    assert(version && run("workspace-kit", "--version") === version, "Unexpected workspace-kit version");
-  }
-  if (name === "@uinaf/agent-plugin-stuff") {
-    mkdirSync(join(consumer, "rules"), { recursive: true });
-    mkdirSync(join(consumer, "skills/example"), { recursive: true });
-    writeFileSync(join(consumer, "rules/example.md"), "Check the build.\n");
-    writeFileSync(join(consumer, "skills/example/SKILL.md"),
-      "---\nname: example\ndescription: Check the build when asked to verify a release.\n---\nRun the build.\n");
-    assert.match(run("plugincheck"), /\b1 skill.*\b1 rule/);
-    assert.match(run("rulecheck"), /\b1 rule/);
-    assert.match(run("skillcheck", "lint"), /\b1 package/);
-  }
+  return check(consumer, run, version);
 }
 
-export async function smoke(consumer: string, name: string, exports: unknown, bin?: unknown, version?: string) {
+export async function smoke(consumer: string, name: string, exports: unknown, bin?: unknown, version?: string, check?: Trial) {
   const targets = commands(name, bin);
   if (targets) {
     const root = realpathSync(join(consumer, "node_modules", name));
@@ -55,7 +44,10 @@ export async function smoke(consumer: string, name: string, exports: unknown, bi
       execFileSync(process.execPath, ["--check", target]);
     }
   }
-  trial(realpathSync(consumer), name, targets, version);
+  if (check) {
+    assert(version);
+    await trial(realpathSync(consumer), targets, version, check);
+  }
   if (targets && exports === undefined) return;
   assert(typeof exports === "string" || (exports && typeof exports === "object" && !Array.isArray(exports)));
   const keys = Object.keys(exports).filter((key) => key.startsWith("."));
@@ -78,6 +70,7 @@ async function pack() {
     delete process.env.GH_TOKEN;
     const cwd = join("project", directory);
     const path = join(cwd, "package.json");
+    assert.equal(realpathSync(path), resolve(path), "Package manifest must stay in the checkout");
     const manifest = JSON.parse(readFileSync(path, "utf8"));
     assert.equal(manifest.name, name);
     const hooks = ["prepublishOnly", "prepack"].filter((hook) => typeof manifest.scripts?.[hook] === "string");
@@ -113,7 +106,15 @@ async function pack() {
       ["install", "--ignore-scripts", "--no-fund", "--no-audit", archive, ...peers],
       { cwd: consumer, stdio: "inherit" },
     );
-    await smoke(consumer, name, manifest.exports, manifest.bin, VERSION);
+    let check: Trial | undefined;
+    if (manifest.bin !== undefined) {
+      const script = resolve("project/.github/test-installed.mjs");
+      assert.equal(realpathSync(script), script);
+      check = (await import(pathToFileURL(script).href)).default;
+      assert.equal(typeof check, "function");
+    }
+    await smoke(consumer, name, manifest.exports, manifest.bin, VERSION, check);
+    assert.equal(digest(archive), hash, "The installation trial changed the archive");
     const notesHash = createHash("sha256").update(readFileSync("notes.md")).digest("hex");
     assert.equal(`sha256:${notesHash}`, NOTES_DIGEST, "Release notes changed during packaging");
     appendFileSync(process.env.GITHUB_OUTPUT, `digest=${hash}\n`);
