@@ -349,7 +349,8 @@ function uploadCommand() {
     assert.deepEqual(writer.permissions, { contents: "write" });
     const step = writer.steps.at(-1);
     assert.equal(step.name, name);
-    assert.equal(step.run, `node tools/scripts/wax.ts ${command}`);
+    assert.equal(step.run, `"$RUNNER_TEMP/wax-preview" ${command} "$POLICY" "$BINDING"`);
+    assert.equal(step.env.BINDING, "${{ needs.package.outputs.binding }}");
     assert.equal(step.env.NOTES_DIGEST, "${{ needs.package.outputs.notes_digest }}");
     if (key === "github") {
       assert("needs" in writer);
@@ -361,7 +362,8 @@ function uploadCommand() {
   assert.deepEqual(job.env, { RESERVED_ATTEMPT: "${{ needs.tag.outputs.attempt }}" });
   const [decision, upload] = job.steps.slice(-2);
   assert.equal(decision.id, "decide");
-  assert.equal(decision.run, "node tools/scripts/wax.ts decide-npm");
+  assert.equal(decision.run, '"$RUNNER_TEMP/wax-preview" decide-npm "$POLICY" "$BINDING"');
+  assert.equal(decision.env.BINDING, "${{ needs.package.outputs.binding }}");
   assert.equal(decision.env.GH_TOKEN, "${{ github.token }}");
   assert.deepEqual(upload, {
     name: "Publish tested npm archive",
