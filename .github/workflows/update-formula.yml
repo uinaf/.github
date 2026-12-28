@@ -22,9 +22,11 @@ on:
         type: string
       notes-id:
         description: Original planner artifact for a main push
+        required: true
         type: string
       binding:
         description: Planner binding digest for a main push
+        required: true
         type: string
 
 permissions: {}

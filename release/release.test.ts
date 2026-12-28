@@ -166,6 +166,7 @@ function formulaPolicy(source: string, reviewSource: string) {
   const inputs = field(field(field(workflow, "on"), "workflow_call"), "inputs");
   assert(inputs && typeof inputs === "object");
   assert.deepEqual(Object.keys(inputs), ["version", "notes-id", "binding"]);
+  for (const key of Object.keys(inputs)) assert.equal(field(field(inputs, key), "required"), true);
   const jobs = field(workflow, "jobs");
   const prepare = field(jobs, "prepare");
   const audit = field(jobs, "audit");
@@ -187,6 +188,7 @@ function formulaPolicy(source: string, reviewSource: string) {
   assert(isolated && typeof isolated === "object" && !("secrets" in isolated));
   const review = field(reviewJobs, "review");
   assert.equal(field(isolated, "uses"), "$/.github/workflows/update-formula.yml");
+  assert.deepEqual(field(isolated, "with"), { version: "${{ inputs.version }}", "notes-id": "", binding: "" });
   assert.deepEqual(field(review, "needs"), ["audit", "isolation"]);
   assert.deepEqual(field(field(reviewJobs, "isolation"), "permissions"), { contents: "read", attestations: "read" });
   assert(!reviewSource.includes("secrets."));
