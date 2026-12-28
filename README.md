@@ -55,7 +55,8 @@ check package visibility and access. Repeating inspection is safe.
 Declare the `stable` track in the project’s root `wax.json`. The shared
 workflow owner reviews the repository ID, caller workflow, operation and
 signer in [the publication grants](release/authority.json). Pin that file’s
-SHA-256 in [publish-track.yml](.github/workflows/publish-track.yml).
+SHA-256 in [plan-track.yml](.github/workflows/plan-track.yml),
+[publish-track.yml](.github/workflows/publish-track.yml) and both tap workflows.
 
 Call [plan-track.yml](.github/workflows/plan-track.yml) on a push to main.
 When `version` is present, pass `notes-id` and `binding` from that job to
@@ -64,6 +65,10 @@ tested archives and checksum manifest. Source-only releases omit it.
 Preparation checks the original files and passes a separate plan digest
 to the writer and read-only inspector. Keep both workflows pinned to the
 same revision. Restore the original artifacts for recovery.
+If an interrupted write left a protected tag or a partial draft, follow
+[Wax’s recovery procedure](https://github.com/uinaf/wax#move-past-an-interrupted-configured-release)
+before reserving the version in the owner grant. The planner checks public
+history. Only the protected writer checks private uploads.
 
 ### Existing CLI workflows
 
