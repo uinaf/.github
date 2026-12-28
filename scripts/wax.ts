@@ -10,6 +10,12 @@ const version = "0.32.1";
 const commit = "1cff6bf5912cd4bbac0466db66caf3db6892922a";
 const archive = `wax-${version}-linux-x64.tar.gz`;
 const digest = "8751bf76416703949c361362280425c12a954b16a8226d7df6014cd1fd2638a4";
+const reviewPolicy = "sha256:8c2553360ad27fe3036e54ff67e1184a173cd4ad5e6bc78fac9e3e0f6934246d";
+
+export function formulaReviewArgs(mode: string, event: string | undefined) {
+  assert.equal(event, "workflow_dispatch");
+  return ["formula", mode === "reject-peer" ? "stage" : mode, reviewPolicy];
+}
 
 export function verifyArchive(bytes: Buffer) {
   assert.equal(createHash("sha256").update(bytes).digest("hex"), digest, "Unexpected wax archive");
@@ -130,13 +136,15 @@ if (import.meta.main && process.argv[2] === "install-preview") {
       } else if (process.argv[3] === "reject-peer") {
         const remote = execFileSync("git", ["-C", "homebrew-tap", "remote", "get-url", "origin"], { encoding: "utf8" }).trim();
         assert.notEqual(remote.replace(/\.git$/, ""), `https://github.com/${process.env.GITHUB_REPOSITORY}`);
-        const result = spawnSync(join(cwd, "wax"), ["formula", "stage"], { encoding: "utf8", timeout: 480_000 });
+        const args = formulaReviewArgs(process.argv[3], process.env.GITHUB_EVENT_NAME);
+        const result = spawnSync(join(cwd, "wax"), args, { encoding: "utf8", timeout: 480_000 });
         assert.equal(result.status, 1, result.stderr);
         assert.deepEqual(JSON.parse(result.stdout), { state: "conflict" });
         assert.equal(execFileSync("git", ["-C", "homebrew-tap", "status", "--porcelain"]).length, 0);
         console.log(`Wax rejected ${remote} without staging changes`);
       } else {
-        execFileSync(join(cwd, "wax"), ["formula", process.argv[3]], { stdio: "inherit", timeout: 480_000 });
+        const args = formulaReviewArgs(process.argv[3], process.env.GITHUB_EVENT_NAME);
+        execFileSync(join(cwd, "wax"), args, { stdio: "inherit", timeout: 480_000 });
       }
     } else if (["inspect-npm", "decide-npm", "reserve-npm", "finalize-npm"].includes(process.argv[2])) {
       const [command, ...pins] = process.argv.slice(2);

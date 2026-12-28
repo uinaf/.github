@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { smoke } from "./package.ts";
+import { formulaReviewArgs } from "../scripts/wax.ts";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -329,6 +330,14 @@ function formulaPolicy(source: string, reviewSource: string) {
   };
 }
 
+test("manual formula commands pin the review policy and require dispatch", () => {
+  const pin = sha256(readFileSync(join(import.meta.dirname, "formula-reviews.json")));
+  for (const mode of ["route", "prepare", "stage", "readback", "reject-peer"]) {
+    assert.deepEqual(formulaReviewArgs(mode, "workflow_dispatch"), ["formula", mode === "reject-peer" ? "stage" : mode, pin]);
+    for (const event of [undefined, "push", "pull_request"]) assert.throws(() => formulaReviewArgs(mode, event));
+  }
+});
+
 test("formula callers stay within their authorized checkout, audit and signed destination", nativeTest, (t) => {
   const source = readFileSync(join(import.meta.dirname, "../.github/workflows/update-formula.yml"), "utf8");
   const live = formulaPolicy(source, readFileSync(join(import.meta.dirname, "../.github/workflows/review-formula.yml"), "utf8"));
@@ -337,6 +346,9 @@ test("formula callers stay within their authorized checkout, audit and signed de
   copyFileSync(new URL("./planner-gh.fixture.ts", import.meta.url), gh);
   chmodSync(gh, 0o755);
   const output = join(cwd, "output");
+  mkdirSync(join(cwd, "release"));
+  copyFileSync(join(import.meta.dirname, "authority.json"), join(cwd, "authority.json"));
+  copyFileSync(join(import.meta.dirname, "formula-reviews.json"), join(cwd, "release/formula-reviews.json"));
   for (const [repository, repository_id, destination, tapId] of [
     ["uinaf/recall", "1504695109", "uinaf/homebrew-tap", "1162945096"],
     ["uinaf/git-ship", "1504674175", "uinaf/homebrew-tap", "1162945096"],
@@ -349,19 +361,33 @@ test("formula callers stay within their authorized checkout, audit and signed de
       repository, repository_id, event_name: review ? "workflow_dispatch" : "push", ref: "refs/heads/main",
       workflow_ref: `${repository}/.github/workflows/${review ? "formula" : "release"}.yml@refs/heads/main`,
     };
-    const resolve = (id: string) => {
+    const routeArgs = review ? formulaReviewArgs("route", caller.event_name)
+      : ["formula", "route", sha256(readFileSync(join(cwd, "authority.json")))];
+    const resolve = (id: string, fault = "") => {
       writeFileSync(output, "");
-      const result = spawnSync(preview(), ["formula", "route"], { cwd, encoding: "utf8", env: {
+      const args = fault === "bare" ? ["formula", "route"] : routeArgs;
+      const result = spawnSync(preview(), args, { cwd, encoding: "utf8", env: {
         PATH: `${cwd}:${process.env.PATH}`, GITHUB_ACTIONS: "true", GITHUB_OUTPUT: output,
         GITHUB_REPOSITORY: repository, GITHUB_REPOSITORY_ID: repository_id, GITHUB_SHA: "a".repeat(40),
         GITHUB_REF: caller.ref, GITHUB_WORKFLOW_REF: caller.workflow_ref, GITHUB_EVENT_NAME: caller.event_name,
-        EXPECTED_TAP: destination, TAP_ID: id,
+        EXPECTED_TAP: destination, TAP_ID: id, FAULT: fault,
       } });
-      assert.equal(result.status, id === tapId ? 0 : 1, result.stderr);
-      assert.equal(JSON.parse(result.stdout).state, id === tapId ? "complete" : "conflict");
+      if (fault === "bare") {
+        assert(result.status !== null && result.status !== 0, result.stderr);
+      } else {
+        const allowed = id === tapId && !fault;
+        assert.equal(result.status, allowed ? 0 : 1, result.stderr);
+        assert.equal(JSON.parse(result.stdout).state, allowed ? "complete" : "conflict");
+      }
       return readFileSync(output, "utf8");
     };
     assert.equal(resolve("1"), "");
+    assert.equal(resolve(tapId, "bare"), "");
+    assert.equal(resolve(tapId, "tap-name"), "");
+    if (review) {
+      assert.equal(resolve(tapId, "source-name"), "");
+      assert.equal(resolve(tapId, "source-id"), "");
+    }
     const route = Object.fromEntries(resolve(tapId).trim().split("\n").map(line => line.split("=")));
     const tap = destination.replace("/homebrew-", "/");
     assert.deepEqual(route, { destination, tap, writer: review ? "review" : "app" });
