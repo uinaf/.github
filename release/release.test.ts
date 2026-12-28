@@ -145,23 +145,50 @@ function payload(t: TestContext, packageName: string) {
   return cwd;
 }
 
+function npmPin(text: string) {
+  return `sha256:${createHash("sha256").update(text).digest("hex")}`;
+}
+
 function finalize(t: TestContext, scenario: string, repository = repo, packageName = name, operation = "github",
   attempt = "1", reserved = "1", cwd = payload(t, packageName)) {
   writeFileSync(join(cwd, "events"), "");
+  const workspace = repository === "uinaf/react-json-logic";
+  const policy = JSON.parse(readFileSync(new URL("./npm-authority.json", import.meta.url), "utf8"));
+  policy.grants.push({
+    repo, repositoryId: 123, track: "stable", workflow: "release.yml", event: "push",
+    signer: "uinaf/.github/.github/workflows/publish-npm.yml", operation: "npm", package: name,
+    destination: "", target: "", targetId: 0, path: "",
+  });
+  const authority = JSON.stringify(policy);
+  const config = JSON.stringify({ version: 1, tracks: [{
+    name: "stable", prefix: "v", preset: "angular", patch: [], preOne: false, latest: true,
+    title: "{tag}", notes: "commits", manifest: "", assets: [], destination: "",
+    package: workspace ? "react-json-logic" : name,
+    ...(workspace && { packageDirectory: "packages/react-json-logic" }),
+  }] });
+  const notes = npmPin("## Changes\n\nReleased ✓\n");
+  const sha = "a".repeat(40);
+  const binding = JSON.stringify({
+    repo: repository, sha, track: "stable", tag: "v2.0.0", configuration: npmPin(config), notes,
+  });
+  writeFileSync(join(cwd, "authority.json"), authority);
+  writeFileSync(join(cwd, "wax.json"), config);
+  writeFileSync(join(cwd, "payload/binding.json"), scenario === "changed-binding" ? `${binding}\n` : binding);
   const env = {
     PATH: process.env.PATH,
     HOME: cwd,
     SCENARIO: scenario,
     OPERATION: operation,
     GITHUB_ACTIONS: "true",
-    GITHUB_WORKFLOW_REF: `${repository}/.github/workflows/${repository === "uinaf/react-json-logic" ? "ci" : "release"}.yml@refs/heads/main`,
-    NOTES_DIGEST: "sha256:" + createHash("sha256").update("## Changes\n\nReleased ✓\n").digest("hex"),
+    GITHUB_WORKFLOW_REF: `${repository}/.github/workflows/${workspace ? "ci" : "release"}.yml@refs/heads/main`,
+    GITHUB_REPOSITORY_ID: workspace ? "77840024" : "123",
+    NOTES_DIGEST: notes,
     GITHUB_RUN_ID: "123",
     GH_TOKEN: "fixture",
     GITHUB_RUN_ATTEMPT: attempt,
     RESERVED_ATTEMPT: reserved,
     GITHUB_REPOSITORY: repository,
-    GITHUB_SHA: "a".repeat(40),
+    GITHUB_SHA: sha,
     SIGNER_SHA: "b".repeat(40),
     GITHUB_REF: "refs/heads/main",
     GITHUB_EVENT_NAME: "push",
@@ -170,7 +197,7 @@ function finalize(t: TestContext, scenario: string, repository = repo, packageNa
     VERSION: "2.0.0",
     DIGEST: digest(join(cwd, "payload/package.tgz")),
   };
-  const result = runNpm(cwd, env);
+  const result = runNpm(cwd, env, npmPin(authority), npmPin(binding));
   const events = readFileSync(join(cwd, "events"), "utf8").split("\n").filter(Boolean);
   return { ...result, events };
 }
@@ -454,19 +481,45 @@ function uploadCommand() {
   return upload.run.split(" ").slice(1);
 }
 
-function runNpm(cwd: string, env: NodeJS.ProcessEnv) {
+function runNpm(cwd: string, env: NodeJS.ProcessEnv, policy: string, binding: string) {
   const wax = preview();
+  mkdirSync(join(cwd, "fixture"), { recursive: true });
   for (const program of ["gh", "curl", "sleep", "npm"]) {
     const fixture = program === "gh" && env.OPERATION === "npm" ? "./planner-gh.fixture.ts" : "./npm.fixture.ts";
-    copyFileSync(new URL(fixture, import.meta.url), join(cwd, program));
-    chmodSync(join(cwd, program), 0o755);
+    const path = join(cwd, program === "gh" ? "fixture/gh" : program);
+    copyFileSync(new URL(fixture, import.meta.url), path);
+    chmodSync(path, 0o755);
   }
+  // Configured writers also read the committed track, repository ID and release title.
+  writeFileSync(join(cwd, "gh"), `#!/usr/bin/env node
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+const args = process.argv.slice(2);
+const repo = process.env.GITHUB_REPOSITORY;
+const path = args.at(-1);
+const get = ["api", "--hostname", "github.com", "--method", "GET"];
+if (path === "repos/" + repo + "/contents/wax.json?ref=" + process.env.GITHUB_SHA) {
+  assert.deepEqual(args, [...get, "-H", "Accept: application/vnd.github.raw+json", path]);
+  process.stdout.write(readFileSync("wax.json"));
+} else if (path === "repos/" + repo) {
+  assert.deepEqual(args, [...get, path]);
+  console.log(JSON.stringify({ full_name: repo, id: Number(process.env.GITHUB_REPOSITORY_ID) }));
+} else if (path === "repos/" + repo + "/releases/latest") {
+  const release = JSON.parse(execFileSync(join(import.meta.dirname, "fixture/gh"), args, { encoding: "utf8" }));
+  console.log(JSON.stringify({ ...release, name: release.tag_name }));
+} else {
+  await import("./fixture/gh");
+}
+`, { mode: 0o755 });
   const output = join(cwd, env.OPERATION === "tag" ? "events" : "output");
   if (env.OPERATION !== "tag") writeFileSync(output, "existing=1\n");
   const PATH = `${cwd}:${process.env.PATH}`;
   const wrapper = process.env.WAX_ARCHIVE && ["transient", "tag-new", "github"].includes(env.SCENARIO ?? "");
   const command = env.OPERATION === "tag" ? "reserve-npm" : env.OPERATION === "github" ? "finalize-npm" : "decide-npm";
   const args = wrapper ? [join(import.meta.dirname, "../scripts/wax.ts"), command] : [command];
+  args.push(policy, binding);
   const result = spawnSync(wrapper ? process.execPath : wax, args, {
     cwd, encoding: "utf8", timeout: 15000, env: {
       ...env, PATH, GITHUB_OUTPUT: output, BASE: `v${env.VERSION}`, BASE_SHA: env.GITHUB_SHA,
@@ -488,6 +541,14 @@ function runNpm(cwd: string, env: NodeJS.ProcessEnv) {
     cwd, encoding: "utf8", timeout: 10000, env: { PATH, SCENARIO: env.SCENARIO },
   });
 }
+
+test("all npm writers reject a changed binding before any write", npmTest, (t) => {
+  for (const operation of ["tag", "npm", "github"]) {
+    const result = finalize(t, "changed-binding", repo, name, operation);
+    assert.equal(JSON.parse(result.stdout).state, "conflict");
+    assert.deepEqual(result.events, []);
+  }
+});
 
 test("stop before reserving a superseded version and reconcile an existing tag", npmTest, (t) => {
   for (const [scenario, expected] of [
