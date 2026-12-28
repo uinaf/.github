@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { apply, checkoutFormula, check, isLatest, prepare, readback, verifySigned, verifyTap } from "./cask.ts";
+import { apply, checkoutFormula, check, formulaPath, isLatest, prepare, readback, verifySigned, verifyTap } from "./cask.ts";
 
 const sha = "a".repeat(40);
 const version = "1.2.3";
@@ -151,6 +151,26 @@ test("smoke requires the audited cask bytes even when unrelated files change", (
   writeFileSync(join(root, "other.rb"), bytes);
   symlinkSync("../other.rb", path);
   assert.throws(() => verifyTap(root, bytes, audited), assert.AssertionError);
+});
+
+test("formula checks bind each caller to its own tap and command", () => {
+  for (const [repo, id, tap, tool, event, workflow] of [
+    ["uinaf/git-ship", "1504674175", "uinaf/tap", "git-ship", "push", "release"],
+    ["uinaf/recall", "1504695109", "uinaf/tap", "recall", "push", "release"],
+    ["uinaf/homebrew-wax-canary", "1514157212", "uinaf/wax-canary", "wax-canary", "workflow_dispatch", "formula"],
+    ["uinaf/homebrew-wax-canary-secondary", "1514482893", "uinaf/wax-canary-secondary", "wax-canary", "workflow_dispatch", "formula"],
+    ["altaywtf/homebrew-wax-canary", "1514727698", "altaywtf/wax-canary", "wax-canary", "workflow_dispatch", "formula"],
+  ]) {
+    const env = { GITHUB_REPOSITORY: repo, GITHUB_REPOSITORY_ID: id, TAP: tap, TOOL: tool,
+      GITHUB_EVENT_NAME: event, GITHUB_WORKFLOW_REF: `${repo}/.github/workflows/${workflow}.yml@refs/heads/main` };
+    assert.equal(formulaPath(env), `Formula/${tool}.rb`);
+    for (const swap of [{ GITHUB_REPOSITORY_ID: "1" }, { GITHUB_EVENT_NAME: "pull_request" },
+      { GITHUB_WORKFLOW_REF: `${repo}/.github/workflows/other.yml@refs/heads/main` },
+      { TAP: tap === "uinaf/wax-canary" ? "altaywtf/wax-canary" : "uinaf/wax-canary" },
+      { TOOL: tool === "recall" ? "git-ship" : "recall" }, { TOOL: "../other" }]) {
+      assert.throws(() => formulaPath({ ...env, ...swap }), assert.AssertionError);
+    }
+  }
 });
 
 test("formula audit and installation use the reviewed bytes at the expected tap revision", (t) => {

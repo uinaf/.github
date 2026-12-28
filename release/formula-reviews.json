@@ -1,0 +1,5 @@
+[
+  { "target": "uinaf/homebrew-wax-canary", "targetId": 1514157212, "path": "Formula/wax-canary.rb" },
+  { "target": "uinaf/homebrew-wax-canary-secondary", "targetId": 1514482893, "path": "Formula/wax-canary.rb" },
+  { "target": "altaywtf/homebrew-wax-canary", "targetId": 1514727698, "path": "Formula/wax-canary.rb" }
+]
