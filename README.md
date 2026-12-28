@@ -286,6 +286,13 @@ Oxlint keep the base preset.
 
 ## Release an npm package
 
+Declare the npm package and release preset in the `stable` track of
+`wax.json`. Have the workflow owner review its repository ID, package,
+caller and signer in [the npm grants](release/npm-authority.json).
+Pin the policy digest in the workflow. Retain `binding.json`, `notes.md`
+and `package.tgz` together from the original run. Each writer checks
+the original binding against the source commit and the pinned policy.
+
 For a public Vite+ package with an existing immutable stable release, use
 [publish-npm](.github/workflows/publish-npm.yml). It expects `@owner/repo`
 at the repository root and `.github/workflows/release.yml` on `main`.
