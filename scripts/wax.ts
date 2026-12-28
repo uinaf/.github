@@ -110,11 +110,7 @@ if (import.meta.main && process.argv[2] === "install-preview") {
   const cwd = mkdtempSync(join(tmpdir(), "wax-"));
   try {
     install(cwd);
-    if (process.argv[2] === "plan") {
-      const kind = process.argv[3];
-      assert(kind === "cli" || kind === "npm");
-      execFileSync(join(cwd, "wax"), ["plan", kind, "project"], { stdio: "inherit", timeout: 180_000 });
-    } else if (container) {
+    if (container) {
       execFileSync(join(cwd, "wax"), container, { stdio: "inherit", timeout: 360_000 });
       if (process.env.ARTIFACT_TYPE) {
         verifyArtifactTags(container, process.env.ARTIFACT_TYPE);

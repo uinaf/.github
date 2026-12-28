@@ -20,12 +20,19 @@ if (process.argv[1].endsWith("/date")) {
   if (fault === "unsigned") process.exit(1);
   assert(tag);
   writeFileSync("verified", tag);
+} else if (args[5] === "-H") {
+  assert.deepEqual(args, ["api", "--hostname", "github.com", "--method", "GET", "-H",
+    "Accept: application/vnd.github.raw+json", `repos/${repo}/contents/wax.json?ref=${process.env.GITHUB_SHA}`]);
+  assert(process.env.CONFIG);
+  process.stdout.write(process.env.CONFIG + (fault === "changed-config" ? "\n" : ""));
 } else {
   const path = args.at(-1);
   assert.deepEqual(args, ["api", "--hostname", "github.com", "--method", "GET", path]);
   if (process.env.EXPECTED_TAP) {
     assert.equal(path, `repos/${process.env.EXPECTED_TAP}`);
     console.log(JSON.stringify({ full_name: process.env.EXPECTED_TAP, id: Number(process.env.TAP_ID) }));
+  } else if (path === `repos/${repo}`) {
+    console.log(JSON.stringify({ full_name: repo, id: fault === "wrong-id" ? 1 : 1328675674 }));
   } else if (path === `repos/${repo}/releases/latest`) {
     console.log(JSON.stringify({ tag_name: tag, immutable: fault !== "mutable", draft: false, prerelease: false }));
   } else {

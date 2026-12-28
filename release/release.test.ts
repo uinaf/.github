@@ -42,13 +42,13 @@ test("only the workflow planner accepts uinaf/.github", (t) => {
   process.env = env;
   if (!differential) return;
   const dir = scratch(t);
-  const { git, commit } = history(dir);
+  const { git, commit } = history(dir, "uinaf/.github", "cli");
   commit("chore: baseline");
   git("tag", "v1.0.0");
   const head = commit("fix: workflow");
   assert.equal(nativePlan([dir, "uinaf/.github", "v1.0.0", head, "cli"]).state, "planned");
-  assert.equal(nativePlan([dir, "uinaf/.github", "v1.0.0", head]).state, "usage");
-  assert.equal(nativePlan([dir, "another/.github", "v1.0.0", head, "cli"]).state, "usage");
+  assert.equal(nativePlan([dir, "uinaf/.github", "v1.0.0", head, "cli"], "wrong-id").state, "conflict");
+  assert.equal(nativePlan([dir, "another/.github", "v1.0.0", head, "cli"]).state, "conflict");
 });
 
 function scratch(t: TestContext) {
@@ -61,9 +61,12 @@ const repo = "example/library";
 const name = "@example/library";
 const candidate = { PREVIOUS: "v1.0.0", VERSION: "1.0.1", DIGEST: "ab".repeat(64) };
 
+function sha256(bytes: Buffer) {
+  return `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
+}
+
 function nativePlan(args: Parameters<typeof sharedPlan>, fault = "", wrapper = false) {
-  const [dir, repository, tag, head, policy = "semver", attempt = "1"] = args;
-  const wax = preview();
+  const [dir, repository, tag, head, , attempt = "1"] = args;
   const cwd = mkdtempSync(join(dir, "planner-"));
   const gh = join(cwd, "gh");
   copyFileSync(new URL("./planner-gh.fixture.ts", import.meta.url), gh);
@@ -72,31 +75,48 @@ function nativePlan(args: Parameters<typeof sharedPlan>, fault = "", wrapper = f
   const base = execFileSync("git", ["rev-parse", `${tag}^{commit}`], { cwd: dir, env: gitEnv(dir), encoding: "utf8" }).trim();
   const output = join(cwd, "output");
   writeFileSync(output, "existing=1\n");
-  const kind = policy === "cli" ? "cli" : "npm";
-  if (wrapper) symlinkSync(dir, join(cwd, "project"), "dir");
-  const command = wrapper ? [join(import.meta.dirname, "../scripts/wax.ts"), "plan", kind] : ["plan", kind, dir];
-  const result = spawnSync(wrapper ? process.execPath : wax, command, {
-    cwd, encoding: "utf8", timeout: 10000, env: {
-      ...gitEnv(cwd), PATH: `${cwd}:${process.env.PATH}`, GITHUB_REF: "refs/heads/main", GITHUB_EVENT_NAME: "push",
-      HEADER_DATE: headerDate,
-      GITHUB_REPOSITORY: repository, GITHUB_SHA: head, GITHUB_RUN_ATTEMPT: attempt, GITHUB_OUTPUT: output,
-      BASE: tag, BASE_SHA: base, FAULT: fault,
-      WAX_ARCHIVE: process.env.WAX_ARCHIVE,
-    },
-  });
+  const config = execFileSync("git", ["show", `${head}:wax.json`], { cwd: dir, env: gitEnv(dir) });
+  symlinkSync(dir, join(cwd, "project"), "dir");
+  const command = ["plan-track", "stable", "project"];
+  if (repository.endsWith("/.github")) {
+    const authority = join(cwd, "authority.json");
+    copyFileSync(join(import.meta.dirname, "authority.json"), authority);
+    command.push(sha256(readFileSync(authority)));
+  }
+  const env = {
+    ...gitEnv(cwd), PATH: `${cwd}:${process.env.PATH}`, GITHUB_REF: "refs/heads/main", GITHUB_EVENT_NAME: "push",
+    HEADER_DATE: headerDate, CONFIG: config.toString(), GITHUB_ACTIONS: "true", GITHUB_REPOSITORY_ID: "1328675674",
+    GITHUB_WORKFLOW_REF: `${repository}/.github/workflows/release.yml@refs/heads/main`,
+    GITHUB_REPOSITORY: repository, GITHUB_SHA: head, GITHUB_RUN_ATTEMPT: attempt, GITHUB_OUTPUT: output,
+    BASE: tag, BASE_SHA: base, FAULT: fault,
+  };
+  if (wrapper) {
+    execFileSync(process.execPath, [join(import.meta.dirname, "../scripts/wax.ts"), "install-preview"], {
+      cwd, env: { ...env, RUNNER_TEMP: cwd, WAX_ARCHIVE: process.env.WAX_ARCHIVE },
+    });
+  }
+  const binary = wrapper ? join(cwd, "wax-preview") : preview();
+  const result = spawnSync(binary, command, { cwd, encoding: "utf8", timeout: 10000, env });
   const notes = join(cwd, "notes.md");
+  const binding = join(cwd, "binding.json");
   if (result.error) throw result.error;
   assert(result.stdout, result.stderr);
   const parsed = JSON.parse(result.stdout);
   if (parsed.state === "planned") {
     assert.equal(result.status, 0, result.stderr);
     assert.equal(readFileSync(join(cwd, "verified"), "utf8"), tag);
-    const hash = createHash("sha256").update(readFileSync(notes)).digest("hex");
-    assert.equal(readFileSync(output, "utf8"), `existing=1\nprevious=${tag}\nversion=${parsed.version}\nnotes_digest=sha256:${hash}\n`);
+    const hash = sha256(readFileSync(notes));
+    const raw = readFileSync(binding);
+    assert.deepEqual(JSON.parse(raw.toString()), {
+      repo: repository, sha: head, tag: `v${parsed.version}`, track: "stable", configuration: sha256(config), notes: hash,
+    });
+    assert.equal(readFileSync(output, "utf8"),
+      `existing=1\nprevious=${tag}\nversion=${parsed.version}\nnotes_digest=${hash}\nbinding_digest=${sha256(raw)}\n`);
     return { ...parsed, notes: readFileSync(notes, "utf8") };
   }
   assert.equal(result.status, parsed.state === "skip" ? 0 : 1, result.stderr);
   assert(!existsSync(notes));
+  assert(!existsSync(binding));
   assert.equal(readFileSync(output, "utf8"), "existing=1\n");
   return parsed;
 }
@@ -698,7 +718,7 @@ for (const [scenario, message] of Object.entries({
   });
 }
 
-function history(dir: string) {
+function history(dir: string, repository?: string, policy: "semver" | "cli" = "semver") {
   const git = (...args: string[]) =>
     execFileSync(
       "git",
@@ -721,6 +741,23 @@ function history(dir: string) {
     return git("rev-parse", "HEAD");
   }
   git("init", "-b", "main");
+  if (repository) {
+    const file = join(dir, "wax.json");
+    if (repository === "uinaf/.github") {
+      copyFileSync(join(import.meta.dirname, "../wax.json"), file);
+    } else {
+      const app = repository === "uinaf/slopwake";
+      const angular = ["uinaf/design", "uinaf/workspace-kit", "uinaf/agent-plugin-stuff"].includes(repository);
+      writeFileSync(file, JSON.stringify({ version: 1, tracks: [{
+        name: "stable", prefix: "v", preset: angular ? "angular" : "conventionalcommits",
+        patch: app ? ["refactor"] : [], ...(app && { literalPatch: true, noteTypes: [] }),
+        preOne: policy === "cli" && !app, latest: true, title: "{tag}", notes: "commits",
+        manifest: "", assets: [], destination: "",
+        package: policy === "cli" ? "" : repository === "uinaf/react-json-logic" ? "react-json-logic" : `@${repository}`,
+      }] }));
+    }
+    git("add", "wax.json");
+  }
   return { git, commit };
 }
 
@@ -780,60 +817,60 @@ test("build the unscoped workspace and install its versioned archive offline", (
   assert(!existsSync(output));
 });
 
-plannerTest("both presets list repeated issue references once per action", async (t) => {
+function presetTest(name: string, run: (t: TestContext, repository: string) => Promise<void>) {
+  plannerTest(name, async (t) => {
+    for (const repository of ["uinaf/design", "uinaf/react-json-logic"]) await run(t, repository);
+  });
+}
+
+presetTest("both presets list repeated issue references once per action", async (t, repository) => {
   const dir = scratch(t);
-  const { git, commit } = history(dir);
+  const { git, commit } = history(dir, repository);
   commit("chore: baseline");
   git("tag", "v1.0.0");
   const head = commit("feat: read replies\n\nRefs #69\nRefs #69\nCloses #70\nCloses #70");
-  for (const repository of ["uinaf/design", "uinaf/react-json-logic"]) {
-    const result = await plan(dir, repository, "v1.0.0", head);
-    assert.equal(result?.version, "1.1.0");
-    assert.deepEqual(result.notes.match(/\/issues\/\d+/g), ["/issues/70", "/issues/69"]);
-  }
+  const result = await plan(dir, repository, "v1.0.0", head);
+  assert.equal(result?.version, "1.1.0");
+  assert.deepEqual(result.notes.match(/\/issues\/\d+/g), ["/issues/70", "/issues/69"]);
 });
 
-plannerTest("both presets distinguish Git's Reapply from a nested Revert", async (t) => {
+presetTest("both presets distinguish Git's Reapply from a nested Revert", async (t, repository) => {
   const dir = scratch(t);
-  const { git, commit } = history(dir);
+  const { git, commit } = history(dir, repository);
   commit("chore: baseline");
   git("tag", "v1.0.0");
   const feature = commit("feat: add switch");
   const revert = commit(`Revert "feat: add switch"\n\nThis reverts commit ${feature}.`);
   const reapply = commit(`Reapply "feat: add switch"\n\nThis reverts commit ${revert}.`);
   const fix = commit("fix: correct path");
-  for (const repository of ["uinaf/design", "uinaf/react-json-logic"]) {
-    const next = (head: string) => plan(dir, repository, "v1.0.0", head);
-    assert.equal(await next(revert), undefined);
-    assert.equal(await next(reapply), undefined);
-    const patch = await next(fix);
-    assert.equal(patch?.version, "1.0.1");
-    assert.match(patch.notes, /correct path/);
-    assert.doesNotMatch(patch.notes, /add switch/);
-  }
+  const next = (head: string) => plan(dir, repository, "v1.0.0", head);
+  assert.equal(await next(revert), undefined);
+  assert.equal(await next(reapply), undefined);
+  const patch = await next(fix);
+  assert.equal(patch?.version, "1.0.1");
+  assert.match(patch.notes, /correct path/);
+  assert.doesNotMatch(patch.notes, /add switch/);
   git("switch", "-q", "-c", "nested", revert);
   const restore = commit(`Revert "Revert "feat: add switch""\n\nThis reverts commit ${revert}.`);
-  for (const repository of ["uinaf/design", "uinaf/react-json-logic"]) {
-    const minor = await plan(dir, repository, "v1.0.0", restore);
-    assert.equal(minor?.version, "1.1.0");
-    assert.match(minor.notes, /add switch/);
-  }
+  const minor = await plan(dir, repository, "v1.0.0", restore);
+  assert.equal(minor?.version, "1.1.0");
+  assert.match(minor.notes, /add switch/);
 });
 
 test("the production wrapper plans, skips and stops on a mutable release", {
   skip: !process.env.WAX_ARCHIVE && !process.env.RUNNER_TEMP,
 }, (t) => {
   assert(process.env.WAX_ARCHIVE);
-  const dir = scratch(t);
-  const { git, commit } = history(dir);
-  const base = commit("chore: baseline");
-  git("tag", "v1.0.0");
-  commit("fix: restore");
-  const head = commit("feat!: replace API");
   for (const [repo, policy, version] of [
     ["uinaf/.github", "cli", "2.0.0"],
     ["uinaf/design", "semver", "1.0.1"],
   ] as const) {
+    const dir = scratch(t);
+    const { git, commit } = history(dir, repo, policy);
+    const base = commit("chore: baseline");
+    git("tag", "v1.0.0");
+    commit("fix: restore");
+    const head = commit("feat!: replace API");
     const run = (sha: string, fault = "") => nativePlan([dir, repo, "v1.0.0", sha, policy], fault, true);
     assert.equal(run(base).state, "skip");
     assert.equal(run(head, "mutable").state, "reconcile");
@@ -841,19 +878,17 @@ test("the production wrapper plans, skips and stops on a mutable release", {
   }
 });
 
-plannerTest("a dashed subject does not block the next fix", async (t) => {
+presetTest("a dashed subject does not block the next fix", async (t, repository) => {
   const dir = scratch(t);
-  const { git, commit } = history(dir);
+  const { git, commit } = history(dir, repository);
   commit("chore: baseline");
   git("tag", "v1.0.0");
   commit("-wip-");
   const head = commit("fix: restore");
-  for (const repository of ["uinaf/design", "uinaf/react-json-logic"]) {
-    assert.equal((await plan(dir, repository, "v1.0.0", head))?.version, "1.0.1");
-  }
+  assert.equal((await plan(dir, repository, "v1.0.0", head))?.version, "1.0.1");
 });
 
-plannerTest("both presets handle breaking scopes, trailers, Markdown and Git metadata", async (t) => {
+presetTest("both presets handle breaking scopes, trailers, Markdown and Git metadata", async (t, repository) => {
   for (const message of [
     "fix(api)!: replace foo(): use bar",
     "fix: change API\n\n* BREAKING CHANGE: remove endpoint",
@@ -866,21 +901,19 @@ plannerTest("both presets handle breaking scopes, trailers, Markdown and Git met
     "fix: restore\n\nBREAKING CHANGE: config key renamed\n  Example: see the migration guide\nmore migration steps",
   ]) {
     const dir = scratch(t);
-    const { git, commit } = history(dir);
+    const { git, commit } = history(dir, repository);
     commit("chore: baseline");
     git("tag", "v1.0.0");
     const head = commit(message);
-    for (const repository of ["uinaf/design", "uinaf/react-json-logic"]) {
-      const result = await plan(dir, repository, "v1.0.0", head);
-      assert(result && !result.notes.includes("x@example.org"));
-    }
+    const result = await plan(dir, repository, "v1.0.0", head);
+    assert(result && !result.notes.includes("x@example.org"));
   }
 });
 
 plannerTest("native planner comparison includes the second parent", async (t) => {
   if (!differential) return t.skip("Set WAX_PREVIEW");
   const dir = scratch(t);
-  const { git, commit } = history(dir);
+  const { git, commit } = history(dir, "example/tool", "cli");
   const base = commit("fix: previous release");
   git("tag", "-a", "v1.2.3", "-m", "release");
   const main = commit("fix: main repair");
@@ -889,7 +922,7 @@ plannerTest("native planner comparison includes the second parent", async (t) =>
   git("checkout", "-q", "main");
   const head = git("commit-tree", "HEAD^{tree}", "-p", main, "-p", side, "-m", "fix: merge repair");
   git("update-ref", "refs/remotes/origin/main", head);
-  t.diagnostic(`Wax plan cli ${head}`);
+  t.diagnostic(`Wax plan-track stable ${head}`);
   const result = await plan(dir, "example/tool", "v1.2.3", head, "cli");
   assert.equal(result?.version, "1.3.0");
   assert.match(result.notes, /^## .* \(2025-01-02\)\n/);
@@ -899,11 +932,12 @@ plannerTest("native planner comparison includes the second parent", async (t) =>
 
 test("native planning refuses missing proof and divergent history", nativeTest, (t) => {
   const dir = scratch(t);
-  const { git, commit } = history(dir);
+  const { git, commit } = history(dir, repo);
   const root = commit("chore: root");
   commit("fix: baseline");
   git("tag", "v1.0.0");
   const head = commit("fix: candidate");
+  assert.equal(nativePlan([dir, repo, "v1.0.0", head], "changed-config").state, "conflict");
   for (const fault of ["mutable", "wrong-tag", "unsigned"]) {
     assert.equal(nativePlan([dir, repo, "v1.0.0", head], fault).state, fault === "unsigned" ? "unresolved" : "reconcile");
   }
@@ -914,62 +948,86 @@ test("native planning refuses missing proof and divergent history", nativeTest, 
 });
 
 plannerTest("plan from protected history even when main advances", async (t) => {
-  const dir = scratch(t);
-  const { git, commit } = history(dir);
-  const first = commit("feat: first release");
-  git("tag", "v0.1.0");
-  const early = commit("feat!: replace command\n\nBREAKING CHANGE: replaced command");
-  assert.equal((await plan(dir, repo, "v0.1.0", early, "cli"))?.version, "0.2.0");
-  assert.equal((await plan(dir, "uinaf/slopwake", "v0.1.0", early, "cli"))?.version, "1.0.0");
-  assert.equal((await plan(dir, repo, "v0.1.0", early))?.version, "1.0.0");
-  assert.equal(await plan(dir, repo, "v0.1.0", first, "cli"), undefined);
-  await assert.rejects(plan(dir, "uinaf/.github", "v0.1.0", first, "cli", "2"), /#recover-a-workflow-release$/);
-  git("tag", "v1.0.0");
-  await assert.rejects(plan(dir, repo, "v1.0.0", first, "cli", "3"), /#inspect-a-published-cli-release$/);
-  await assert.rejects(plan(dir, repo, "v1.0.0", first, "semver", "3"), /#release-an-npm-package$/);
-  const docs = commit("docs: explain setup");
-  const skipped = commit("feat: hide this change [SKIP release]");
-  const reverse = commit("fix: wait [release  skip]");
-  assert.equal(await plan(dir, repo, "v1.0.0", skipped), undefined);
-  assert.equal(await plan(dir, repo, "v1.0.0", reverse), undefined);
-  for (const type of ["test", "chore", "build", "ci"]) {
-    const change = commit(`${type}: maintain tests`);
-    assert.equal(await plan(dir, "uinaf/slopwake", "v1.0.0", change, "cli"), undefined);
+  function project(repository: string, policy: "cli" | "semver" = "semver") {
+    const dir = scratch(t);
+    const { git, commit } = history(dir, repository, policy);
+    const first = commit("feat: first release");
+    git("tag", "v0.1.0");
+    const early = commit("feat!: replace command\n\nBREAKING CHANGE: replaced command");
+    const next = (sha: string, tag = "v1.0.0", attempt = "1") => plan(dir, repository, tag, sha, policy, attempt);
+    return { git, commit, first, early, next };
   }
-  const refactor = commit("refactor: streamline wake checks");
-  assert.equal(await plan(dir, repo, "v1.0.0", refactor, "cli"), undefined);
-  assert.equal((await plan(dir, "uinaf/slopwake", "v1.0.0", refactor, "cli"))?.version, "1.0.1");
-  const fix = commit("fix: correct behavior");
-  const feature = commit("feat: add function");
-  const breaking = commit("feat!: remove function\n\nBREAKING CHANGE: removed function");
-  const next = (sha: string) => plan(dir, repo, "v1.0.0", sha);
+  const workflow = project("uinaf/.github", "cli");
+  await assert.rejects(workflow.next(workflow.first, "v0.1.0", "2"), /#recover-a-workflow-release$/);
+
+  const cli = project(repo, "cli");
+  assert.equal((await cli.next(cli.early, "v0.1.0"))?.version, "0.2.0");
+  assert.equal(await cli.next(cli.first, "v0.1.0"), undefined);
+  cli.git("tag", "v1.0.0");
+  await assert.rejects(cli.next(cli.first, "v1.0.0", "3"), /#inspect-a-published-cli-release$/);
+
+  const app = project("uinaf/slopwake", "cli");
+  assert.equal((await app.next(app.early, "v0.1.0"))?.version, "1.0.0");
+  app.git("tag", "v1.0.0");
+
+  function changes({ commit }: ReturnType<typeof project>) {
+    const docs = commit("docs: explain setup");
+    const skipped = commit("feat: hide this change [SKIP release]");
+    const reverse = commit("fix: wait [release  skip]");
+    const maintenance = ["test", "chore", "build", "ci"].map(type => commit(`${type}: maintain tests`));
+    const refactor = commit("refactor: streamline wake checks");
+    const fix = commit("fix: correct behavior");
+    const feature = commit("feat: add function");
+    const breaking = commit("feat!: remove function\n\nBREAKING CHANGE: removed function");
+    return { docs, skipped, reverse, maintenance, refactor, fix, feature, breaking };
+  }
+  const tool = changes(cli);
+  assert.equal(await cli.next(tool.refactor), undefined);
+  assert.equal((await cli.next(tool.breaking))?.version, "2.0.0");
+  const wake = changes(app);
+  for (const change of wake.maintenance) assert.equal(await app.next(change), undefined);
+  assert.equal((await app.next(wake.refactor))?.version, "1.0.1");
+  assert.equal((await app.next(wake.breaking))?.version, "2.0.0");
+  app.git("tag", "v2.0.0");
+  app.commit("feat!: change the command");
+  app.git("tag", "v3.0.0");
+  const incompatible = app.commit("refactor!: replace wake policy\n\nBREAKING CHANGE: new wake policy");
+  assert.equal((await app.next(incompatible, "v3.0.0"))?.version, "4.0.0");
+
+  const library = project(repo);
+  const { git, next, first, early } = library;
+  assert.equal((await next(early, "v0.1.0"))?.version, "1.0.0");
+  git("tag", "v1.0.0");
+  await assert.rejects(next(first, "v1.0.0", "3"), /#release-an-npm-package$/);
+  const { docs, skipped, reverse, fix, feature, breaking } = changes(library);
+  assert.equal(await next(skipped), undefined);
+  assert.equal(await next(reverse), undefined);
   assert.equal(await next(docs), undefined);
   const patch = await next(fix);
   assert.equal(patch?.version, "1.0.1");
   assert.match(patch.notes, /correct behavior/);
   assert.match(patch.notes, /hide this change/);
-  for (const name of ["design", "workspace-kit", "agent-plugin-stuff"]) {
-    const angular = (sha: string) => plan(dir, `uinaf/${name}`, "v1.0.0", sha);
-    assert.equal((await angular(fix))?.version, "1.0.1");
-    assert.equal((await angular(feature))?.version, "1.1.0");
-    assert.equal((await angular(breaking))?.version, "2.0.0");
-  }
   assert.equal((await next(feature))?.version, "1.1.0");
   assert.equal((await next(breaking))?.version, "2.0.0");
-  assert.equal((await plan(dir, repo, "v1.0.0", breaking, "cli"))?.version, "2.0.0");
-  assert.equal((await plan(dir, "uinaf/slopwake", "v1.0.0", breaking, "cli"))?.version, "2.0.0");
   git("tag", "v2.0.0");
-  const bang = commit("feat!: change the command");
-  for (const name of ["design", "workspace-kit", "agent-plugin-stuff"]) {
-    assert.equal(await plan(dir, `uinaf/${name}`, "v2.0.0", bang), undefined);
-  }
-  assert.equal((await plan(dir, "uinaf/react-json-logic", "v2.0.0", bang))?.version, "3.0.0");
+  library.commit("feat!: change the command");
   await assert.rejects(next(fix), /Reconcile/);
-  assert.equal(await plan(dir, repo, "v2.0.0", fix), undefined);
-  git("tag", "v3.0.0");
-  const incompatible = commit("refactor!: replace wake policy\n\nBREAKING CHANGE: new wake policy");
-  assert.equal((await plan(dir, "uinaf/slopwake", "v3.0.0", incompatible, "cli"))?.version, "4.0.0");
-  await assert.rejects(plan(dir, repo, "main", fix), /stable tag/);
+  assert.equal(await next(fix, "v2.0.0"), undefined);
+  await assert.rejects(next(fix, "main"), /stable tag/);
+
+  for (const name of ["design", "workspace-kit", "agent-plugin-stuff", "react-json-logic"]) {
+    const pkg = project(`uinaf/${name}`);
+    pkg.git("tag", "v1.0.0");
+    const range = changes(pkg);
+    assert.equal((await pkg.next(range.fix))?.version, "1.0.1");
+    assert.equal((await pkg.next(range.feature))?.version, "1.1.0");
+    assert.equal((await pkg.next(range.breaking))?.version, "2.0.0");
+    pkg.git("tag", "v2.0.0");
+    const bang = pkg.commit("feat!: change the command");
+    const result = await pkg.next(bang, "v2.0.0");
+    if (name === "react-json-logic") assert.equal(result?.version, "3.0.0");
+    else assert.equal(result, undefined);
+  }
 });
 
 test("only publish missing versions from the expected baseline", npmTest, (t) => {
