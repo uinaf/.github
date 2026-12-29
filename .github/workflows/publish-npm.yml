@@ -32,9 +32,7 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           path: tools
-          sparse-checkout: |
-            release
-            scripts
+          sparse-checkout: release
           persist-credentials: false
       - &node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -51,11 +49,9 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - &install
-        run: node tools/scripts/wax.ts install-preview
-        env:
-          GH_TOKEN: ${{ github.token }}
+        uses: uinaf/wax/setup/pinned@e2450205522cc34f122ec5801dbeea797e1fe710 # Wax 1.0.1
       - id: plan
-        run: '"$RUNNER_TEMP/wax-preview" plan-track stable project'
+        run: wax plan-track stable project
         env:
           GH_TOKEN: ${{ github.token }}
       - if: steps.plan.outputs.version != ''
@@ -97,7 +93,6 @@ jobs:
     permissions:
       contents: write
     steps:
-      - *node
       - *tools
       - *install
       - &authority
@@ -113,7 +108,7 @@ jobs:
           merge-multiple: true
       - id: reserve
         name: Reserve npm tag
-        run: '"$RUNNER_TEMP/wax-preview" reserve-npm "$POLICY" "$BINDING"'
+        run: wax reserve-npm "$POLICY" "$BINDING"
         env: &candidate
           POLICY: ${{ needs.package.outputs.policy }}
           BINDING: ${{ needs.package.outputs.binding }}
@@ -144,7 +139,7 @@ jobs:
       - *authority
       - *payload
       - id: decide
-        run: '"$RUNNER_TEMP/wax-preview" decide-npm "$POLICY" "$BINDING"'
+        run: wax decide-npm "$POLICY" "$BINDING"
         env: *candidate
       - name: Publish tested npm archive
         if: steps.decide.outputs.state == 'eligible'
@@ -157,12 +152,11 @@ jobs:
     permissions:
       contents: read
     steps:
-      - *node
       - *tools
       - *install
       - *authority
       - *payload
-      - run: '"$RUNNER_TEMP/wax-preview" inspect-npm "$POLICY" "$BINDING"'
+      - run: wax inspect-npm "$POLICY" "$BINDING"
         env: *candidate
 
   github:
@@ -172,11 +166,10 @@ jobs:
     permissions:
       contents: write
     steps:
-      - *node
       - *tools
       - *install
       - *authority
       - *payload
       - name: Finalize npm release
-        run: '"$RUNNER_TEMP/wax-preview" finalize-npm "$POLICY" "$BINDING"'
+        run: wax finalize-npm "$POLICY" "$BINDING"
         env: *candidate
