@@ -6,10 +6,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const repo = "uinaf/wax";
-const version = "1.2.0";
-const commit = "6359d33b1f0cac8ac56e186c53dd626c9856a212";
+const version = "1.2.1";
+const commit = "730dfc1cb23c916154b5613a83bb43392d18276e";
 const archive = `wax-${version}-linux-x64.tar.gz`;
-const digest = "b210655a79629907d9149e1825cce89ced6c49d22daf8d6e2caa01d15ae195fe";
+const digest = "da0d198137d78f174e59bd34baa916f5f5cdda22193a6a8191c0730296db2cec";
 const reviewPolicy = "sha256:8c2553360ad27fe3036e54ff67e1184a173cd4ad5e6bc78fac9e3e0f6934246d";
 
 export function formulaReviewArgs(mode: string, event: string | undefined) {

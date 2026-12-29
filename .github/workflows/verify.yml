@@ -72,9 +72,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
       - if: github.event_name == 'pull_request'
-        uses: uinaf/wax/setup/pinned@9044b21e5d1c797048014240870530864a784c76 # Wax 1.2.0
+        uses: uinaf/wax/setup/pinned@5a12c2aeb725353d906c68b7b3c18d07fd46d8c0 # Wax 1.2.1
       - if: github.event_name == 'pull_request'
-        run: test "$(wax --version)" = "wax 1.2.0"
+        run: test "$(wax --version)" = "wax 1.2.1"
       - if: github.event_name == 'pull_request'
         run: npm test --prefix release
         env:
