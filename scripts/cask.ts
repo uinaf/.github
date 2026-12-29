@@ -174,8 +174,8 @@ if (import.meta.main) {
     assert(VERSION && GITHUB_SHA);
     const cwd = mkdtempSync(join(tmpdir(), "signed-"));
     try {
-      install(cwd);
-      wax(cwd, "verify", repo, `v${VERSION}`, GITHUB_SHA, "SHA256SUMS", `slopwake-${VERSION}-macos-universal.zip`);
+      execFileSync("wax", ["verify", repo, `v${VERSION}`, GITHUB_SHA, "SHA256SUMS", `slopwake-${VERSION}-macos-universal.zip`],
+        { cwd, stdio: "inherit", timeout: 300_000 });
       verifySigned("signed", readFileSync(join(cwd, "verified.json"), "utf8"), GITHUB_SHA, VERSION);
     } finally {
       rmSync(cwd, { recursive: true, force: true });
