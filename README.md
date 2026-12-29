@@ -64,7 +64,8 @@ Declare the `stable` track in the project’s root `wax.json`. The shared
 workflow owner reviews the repository ID, caller workflow, operation and
 signer in [the publication grants](release/authority.json). Pin that file’s
 SHA-256 in [plan-track.yml](.github/workflows/plan-track.yml),
-[publish-track.yml](.github/workflows/publish-track.yml) and both tap workflows.
+[publish-track.yml](.github/workflows/publish-track.yml),
+[publish-npm.yml](.github/workflows/publish-npm.yml) and both tap workflows.
 
 Call [plan-track.yml](.github/workflows/plan-track.yml) on a push to `main`
 with `contents: read`. Skip builds when its `version` output is empty.

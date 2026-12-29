@@ -11,7 +11,10 @@ export function npmPolicy(env: NodeJS.ProcessEnv, readOwner: (path: string) => B
     const result = trackPolicy({ ...env, EXPECTED_POLICY: env.TRACK_POLICY }, readOwner);
     if (env.EXPECTED_POLICY) assert.equal(result.pin, env.EXPECTED_POLICY);
     const { grants } = JSON.parse(result.bytes.toString());
-    assert(grants.some((g: { operation: string }) => g.operation === "npm"));
+    const matches = grants.filter((g: Record<string, unknown>) =>
+      g.repo === env.GITHUB_REPOSITORY && String(g.repositoryId) === env.GITHUB_REPOSITORY_ID &&
+      g.track === "stable" && g.operation === "npm");
+    assert.equal(matches.length, 1, "Missing or ambiguous track npm grant");
     return result;
   }
   const { GITHUB_REPOSITORY: repo, GITHUB_REPOSITORY_ID: id, GITHUB_WORKFLOW_REF: caller } = env;
