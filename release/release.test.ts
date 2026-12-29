@@ -222,6 +222,24 @@ test("planning and publication use the same independently pinned owner grants", 
   for (const job of ["prepare", "publish", "inspect"]) assert.equal(publisher[job].env.POLICY, pin);
 });
 
+test("each publication job installs the same pinned Wax before reading payloads", () => {
+  type Step = { uses?: string; run?: string; with?: { path?: string } };
+  const source = readFileSync(join(import.meta.dirname, "../.github/workflows/publish-track.yml"), "utf8");
+  const { jobs } = load(source) as { jobs: Record<string, { steps: Step[] }> };
+  const pin = jobs.prepare.steps.find(s => s.uses?.startsWith("uinaf/wax/setup/pinned@"))?.uses;
+  assert(pin && /^uinaf\/wax\/setup\/pinned@[a-f0-9]{40}$/.test(pin));
+  for (const job of ["prepare", "publish", "inspect"]) {
+    const { steps } = jobs[job];
+    const install = steps.findIndex(s => s.uses === pin);
+    const payload = steps.findIndex(s => s.with?.path === "payload");
+    const authority = steps.findIndex(s => s.run === "cp tools/release/authority.json payload/authority.json");
+    const args = job === "prepare" ? "" : ' "$PLAN"';
+    const command = steps.findIndex(s => s.run === `wax ${job}-track "$POLICY" "$BINDING"${args}`);
+    assert(install >= 0 && install < payload && payload < authority && authority < command, job);
+    assert(!steps.some(s => s.uses?.startsWith("actions/setup-node@") || s.run?.includes("install-preview")));
+  }
+});
+
 test("cask staging restores the planner and only pushes a changed, audited proposal", () => {
   type Step = { run: string; if: string; env: Record<string, string>; with: Record<string, string> };
   type Job = { if: string; env: Record<string, string>; steps: Step[] };
