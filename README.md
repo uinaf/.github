@@ -328,9 +328,12 @@ For a public Vite+ package with an existing immutable stable release, use
 scoped or unscoped name. Set `packageDirectory` for a workspace package,
 or omit it at the repository root. Configure npm trusted publishing for the caller
 file, the `release` environment and direct publication.
-The package builds with `prepublishOnly` or `prepack`. Export the root or
-provide CLI commands through `bin`. The install trial imports JavaScript and
-JSON, reads CSS and checks each installed command's target and syntax.
+The package builds with `prepublishOnly` or `prepack`. A CLI can omit `exports`
+if it declares `bin`. Every `exports` map must include a root export or at
+least one explicit subpath, even for a CLI. The install trial imports JavaScript
+and JSON, reads CSS and Markdown and checks each installed command's target
+and syntax. It rejects wildcard-only maps before `test:archive` runs.
+Use `test:archive` to check wildcards alongside explicit exports.
 For extra consumer checks, define a `test:archive` package script. It receives
 the absolute tarball path in the read-only build job. If it fails or changes
 the archive, publication stops.

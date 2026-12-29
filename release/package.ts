@@ -51,11 +51,13 @@ export async function smoke(consumer: string, name: string, exports: unknown, bi
   if (targets && exports === undefined) return;
   assert(typeof exports === "string" || (exports && typeof exports === "object" && !Array.isArray(exports)));
   const keys = Object.keys(exports).filter((key) => key.startsWith("."));
+  const entries = keys.length ? keys.filter((key) => !key.includes("*")) : ["."];
+  assert(entries.length, "Expected at least one explicit export");
   const parent = pathToFileURL(join(consumer, "index.mjs"));
-  for (const entry of new Set([".", ...keys])) {
-    if (entry.includes("*")) continue;
+  for (const entry of entries) {
     const url = import.meta.resolve(name + entry.slice(1), parent);
     if (url.endsWith(".css")) assert(readFileSync(new URL(url), "utf8").trim(), "Empty CSS");
+    else if (url.endsWith(".md")) assert(readFileSync(new URL(url), "utf8").trim(), "Empty Markdown");
     else if (url.endsWith(".json")) await import(url, { with: { type: "json" } });
     else await import(url);
   }
