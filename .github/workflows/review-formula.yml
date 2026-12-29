@@ -44,7 +44,7 @@ jobs:
           ref: ${{ job.workflow_sha }}
           persist-credentials: false
       - &wax
-        uses: uinaf/wax/setup/pinned@9044b21e5d1c797048014240870530864a784c76 # Wax 1.2.0
+        uses: uinaf/wax/setup/pinned@5a12c2aeb725353d906c68b7b3c18d07fd46d8c0 # Wax 1.2.1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ github.repository == 'uinaf/homebrew-wax-canary' && 'uinaf/homebrew-wax-canary-secondary' || 'uinaf/homebrew-wax-canary' }}

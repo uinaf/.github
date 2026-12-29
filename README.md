@@ -30,7 +30,7 @@ uses: uinaf/.github/.github/actions/scan@<sha> # vX.Y.Z
 ### Wax setup
 
 Release planning, CLI and npm publication, and Homebrew updates use
-[Wax 1.2.0](https://github.com/uinaf/wax/releases/tag/v1.2.0). Each Linux job
+[Wax 1.2.1](https://github.com/uinaf/wax/releases/tag/v1.2.1). Each Linux job
 verifies the bundled archive and build provenance, then checks the signed
 release with GitHub before putting Wax on `PATH`. Callers need no setup step.
 Keep the live check in mind when diagnosing a GitHub outage.
