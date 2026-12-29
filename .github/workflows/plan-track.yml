@@ -3,6 +3,12 @@ name: Plan a Wax track
 on:
   workflow_call:
     outputs:
+      policy:
+        value: ${{ jobs.plan.outputs.policy }}
+      previous:
+        value: ${{ jobs.plan.outputs.previous }}
+      notes-digest:
+        value: ${{ jobs.plan.outputs.notes-digest }}
       version:
         value: ${{ jobs.plan.outputs.version }}
       binding:
@@ -20,6 +26,9 @@ jobs:
     permissions:
       contents: read
     outputs:
+      policy: ${{ steps.authority.outputs.pin }}
+      previous: ${{ steps.plan.outputs.previous }}
+      notes-digest: ${{ steps.plan.outputs.notes_digest }}
       version: ${{ steps.plan.outputs.version }}
       binding: ${{ steps.plan.outputs.binding_digest }}
       notes-id: ${{ steps.upload.outputs.artifact-id }}
@@ -36,13 +45,17 @@ jobs:
           path: tools
           sparse-checkout: release
           persist-credentials: false
-      - uses: uinaf/wax/setup/pinned@e2450205522cc34f122ec5801dbeea797e1fe710 # Wax 1.0.1
-      - run: cp tools/release/authority.json authority.json
+      - uses: uinaf/wax/setup/pinned@9044b21e5d1c797048014240870530864a784c76 # Wax 1.2.0
+      - id: authority
+        run: node tools/release/track-policy.ts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          POLICY: sha256:ab41beefb6baf788ef842639b0b6b229db4578c4a5628bd529c2137929a86e04
       - id: plan
         run: wax plan-track stable project "$POLICY"
         env:
           GH_TOKEN: ${{ github.token }}
-          POLICY: sha256:ab41beefb6baf788ef842639b0b6b229db4578c4a5628bd529c2137929a86e04
+          POLICY: ${{ steps.authority.outputs.pin }}
       - id: upload
         if: steps.plan.outputs.version != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

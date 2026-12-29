@@ -3,6 +3,8 @@ name: Audit CLI formula
 on:
   workflow_call:
     outputs:
+      target-id:
+        value: ${{ jobs.prepare.outputs.target-id }}
       destination:
         description: Verified repository
         value: ${{ jobs.audit.outputs.destination }}
@@ -19,6 +21,8 @@ on:
       tap:
         value: ${{ jobs.prepare.outputs.tap }}
     inputs:
+      policy:
+        type: string
       version:
         required: true
         type: string
@@ -37,7 +41,8 @@ jobs:
   prepare:
     if: >-
       github.ref == 'refs/heads/main' &&
-      ((((github.repository == 'uinaf/recall' && github.repository_id == '1504695109') ||
+      ((github.event_name == 'push' && github.repository_owner != 'uinaf' && inputs.policy != '') ||
+       (((github.repository == 'uinaf/recall' && github.repository_id == '1504695109') ||
          (github.repository == 'uinaf/git-ship' && github.repository_id == '1504674175') ||
          (github.repository == 'uinaf/wax-canary' && github.repository_id == '1514157219')) &&
         github.event_name == 'push' &&
@@ -57,6 +62,7 @@ jobs:
       BINDING: ${{ inputs.binding }}
       VERSION: ${{ inputs.version }}
     outputs:
+      target-id: ${{ steps.authority.outputs.target-id }}
       destination: ${{ steps.route.outputs.destination }}
       tap: ${{ steps.route.outputs.tap }}
       writer: ${{ steps.route.outputs.writer }}
@@ -72,7 +78,7 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           persist-credentials: false
-      - uses: uinaf/wax/setup/pinned@e2450205522cc34f122ec5801dbeea797e1fe710 # Wax 1.0.1
+      - uses: uinaf/wax/setup/pinned@9044b21e5d1c797048014240870530864a784c76 # Wax 1.2.0
       - if: github.event_name == 'push'
         run: test "$NOTES_ID" -gt 0
         env:
@@ -83,6 +89,12 @@ jobs:
           artifact-ids: ${{ inputs.notes-id }}
           path: payload
           merge-multiple: true
+      - id: authority
+        if: github.event_name == 'push'
+        run: node release/track-policy.ts
+        env:
+          EXPECTED_POLICY: ${{ inputs.policy }}
+          GH_TOKEN: ${{ github.token }}
       - id: route
         run: node scripts/wax.ts formula route
         env:
@@ -126,6 +138,8 @@ jobs:
       - run: brew tap "$TAP"
       - run: node "$RUNNER_TEMP/formula-tools/scripts/cask.ts" audit-formula
         env:
+          EXPECTED_POLICY: ${{ inputs.policy }}
+          GH_TOKEN: ${{ github.token }}
           BASE: ${{ needs.prepare.outputs.base }}
           PROPOSAL: ${{ needs.prepare.outputs.proposal }}
       - run: brew trust --formula "$TAP/$TOOL"

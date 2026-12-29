@@ -78,6 +78,10 @@ function read(url = "") {
     const n = Number(url.split("/attempts/")[1].split("/")[0]);
     assert.equal(url, `https://api.github.com/repos/${repo}/actions/runs/123/attempts/${n}/jobs?per_page=100`);
     if (scenario === "unknown") return "\n403";
+    if (scenario === "skipped-call") return JSON.stringify({ total_count: 1, jobs: [{
+      name: "release", run_id: 123, run_attempt: n, head_sha: sha, status: "completed",
+      conclusion: "skipped", steps: [],
+    }] }) + "\n200";
     if (operation !== "npm") {
       return JSON.stringify({ total_count: 1, jobs: [{
         name: `release / ${operation}`, run_id: 123, run_attempt: n, head_sha: sha, status: "completed",

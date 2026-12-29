@@ -30,7 +30,7 @@ uses: uinaf/.github/.github/actions/scan@<sha> # vX.Y.Z
 ### Wax setup
 
 Release planning, CLI and npm publication, and Homebrew updates use
-[Wax 1.0.1](https://github.com/uinaf/wax/releases/tag/v1.0.1). Each Linux job
+[Wax 1.2.0](https://github.com/uinaf/wax/releases/tag/v1.2.0). Each Linux job
 verifies the bundled archive and build provenance, then checks the signed
 release with GitHub before putting Wax on `PATH`. Callers need no setup step.
 Keep the live check in mind when diagnosing a GitHub outage.
@@ -74,6 +74,25 @@ tested archives and checksum manifest. Source-only releases omit it.
 Preparation checks the original files and passes a separate plan digest
 to the writer and read-only inspector. Keep both workflows pinned to the
 same revision. Restore the original artifacts for recovery.
+
+For projects outside the bundled grants, the owner reviews `release/authority.json`
+in its `.github` repository on `main`. Pass the planner’s `policy` to each
+publisher. Each job reads the grants again and checks their digest.
+
+For a track with both archives and an npm package, test `package.tgz` with
+`release/package.ts` before publication. Attest it and the native files in
+a separate caller job. After `publish` returns `complete`, call `publish-npm.yml`
+in `release` with the planner’s `policy` as `track-policy`, its `notes-id`,
+`version`, `previous` and `notes-digest`, the publisher’s `inspected-binding`
+as `binding`, and the tested artifact’s
+`package-id` and SHA-512 `digest`. This skips npm tag creation and GitHub
+finalization. Retry failed jobs in the original run to reuse those bytes.
+
+For Homebrew, pass `policy`, `notes-id`, the same inspected `binding` and `version` to
+`update-formula.yml` after the same `publish` job. External owners use
+`HOMEBREW_CLIENT_ID` for a federated App installed on their `homebrew-tap`.
+Its `verify.yml` must test pushes to `homebrew-candidate/**` before promotion.
+
 If an interrupted write left a protected tag or a partial draft, follow
 [Wax’s recovery procedure](https://github.com/uinaf/wax#move-past-an-interrupted-configured-release)
 before reserving the version in the owner grant. The planner checks public
