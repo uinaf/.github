@@ -207,7 +207,8 @@ function finalize(t: TestContext, scenario: string, repository = repo, packageNa
   return { ...result, events };
 }
 
-const npmTest = nativeTest;
+const npmWax = process.env.WAX_NPM;
+const npmTest = { skip: !npmWax && !previewEnabled && "Set WAX_NPM or WAX_PREVIEW" };
 
 test("planning and publication use the same independently pinned owner grants", () => {
   const pin = `sha256:${createHash("sha256").update(readFileSync(join(import.meta.dirname, "authority.json"))).digest("hex")}`;
@@ -596,6 +597,34 @@ test("npm grants come from the caller's owner and stay fixed through publication
     () => assert.fail("Bundled callers must never consult external policy"));
 });
 
+test("npm jobs verify the same Wax pin before using the owner's grant and package", () => {
+  type Step = { uses?: string; run?: string; with?: { path?: string }; env?: Record<string, string> };
+  function jobs(name: string) {
+    const source = readFileSync(join(import.meta.dirname, `../.github/workflows/${name}.yml`), "utf8");
+    return (load(source) as { jobs: Record<string, { steps: Step[] }> }).jobs;
+  }
+  const pin = jobs("plan-track").plan.steps.find(s => s.uses?.startsWith("uinaf/wax/setup/pinned@"))?.uses;
+  assert(pin);
+  const npm = jobs("publish-npm");
+  for (const [job, command] of Object.entries({
+    package: "plan-track stable project", tag: "reserve-npm", npm: "decide-npm", inspect: "inspect-npm", github: "finalize-npm",
+  })) {
+    const { steps } = npm[job];
+    const install = steps.findIndex(s => s.uses === pin);
+    const policy = steps.findIndex(s => s.run === "node tools/release/npm-policy.ts");
+    const args = job === "package" ? "" : ' "$POLICY" "$BINDING"';
+    const run = steps.findIndex(s => s.run === `wax ${command}${args}`);
+    assert(install >= 0 && install < run && policy >= 0 && policy < run, job);
+    assert.equal(steps.some(s => s.uses?.startsWith("actions/setup-node@")), job === "package" || job === "npm", job);
+    assert(!steps.some(s => s.run?.includes("install-preview")));
+    if (job !== "package") {
+      const payload = steps.findIndex(s => s.with?.path === "payload");
+      assert(policy < payload && install < payload && payload < run, job);
+      assert.equal(steps[policy].env?.EXPECTED_POLICY, "${{ needs.package.outputs.policy }}");
+    }
+  }
+});
+
 function uploadCommand() {
   const workflow = load(readFileSync(join(import.meta.dirname, "../.github/workflows/publish-npm.yml"), "utf8"));
   assert(workflow && typeof workflow === "object" && "jobs" in workflow && !("env" in workflow));
@@ -609,7 +638,7 @@ function uploadCommand() {
     assert.deepEqual(writer.permissions, { contents: "write" });
     const step = writer.steps.at(-1);
     assert.equal(step.name, name);
-    assert.equal(step.run, `"$RUNNER_TEMP/wax-preview" ${command} "$POLICY" "$BINDING"`);
+    assert.equal(step.run, `wax ${command} "$POLICY" "$BINDING"`);
     assert.equal(step.env.BINDING, "${{ needs.package.outputs.binding }}");
     assert.equal(step.env.NOTES_DIGEST, "${{ needs.package.outputs.notes_digest }}");
     if (key === "github") {
@@ -622,7 +651,7 @@ function uploadCommand() {
   assert.deepEqual(job.env, { RESERVED_ATTEMPT: "${{ needs.tag.outputs.attempt }}" });
   const [decision, upload] = job.steps.slice(-2);
   assert.equal(decision.id, "decide");
-  assert.equal(decision.run, '"$RUNNER_TEMP/wax-preview" decide-npm "$POLICY" "$BINDING"');
+  assert.equal(decision.run, 'wax decide-npm "$POLICY" "$BINDING"');
   assert.equal(decision.env.BINDING, "${{ needs.package.outputs.binding }}");
   assert.equal(decision.env.GH_TOKEN, "${{ github.token }}");
   assert.deepEqual(upload, {
@@ -634,7 +663,7 @@ function uploadCommand() {
 }
 
 function runNpm(cwd: string, env: NodeJS.ProcessEnv, policy: string, binding: string) {
-  const wax = preview();
+  const wax = npmWax ?? preview();
   mkdirSync(join(cwd, "fixture"), { recursive: true });
   for (const program of ["gh", "curl", "sleep", "npm"]) {
     const fixture = program === "gh" && env.OPERATION === "npm" ? "./planner-gh.fixture.ts" : "./npm.fixture.ts";
