@@ -37,5 +37,6 @@ if (import.meta.main) {
     execFileSync("gh", ["api", "--hostname", "github.com", "-H", "Accept: application/vnd.github.raw+json", path]));
   assert(process.env.GITHUB_OUTPUT);
   writeFileSync("authority.json", bytes, { flag: "wx" });
+  console.log(`npm policy: ${pin}`);
   appendFileSync(process.env.GITHUB_OUTPUT, `pin=${pin}\n`);
 }

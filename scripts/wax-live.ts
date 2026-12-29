@@ -35,19 +35,19 @@ try {
   check([], { ...source, VERIFIED_PLAN: verified }, true);
 
   const repo = "uinaf/.github";
-  const sha = "60ac220776f17addfa0ba98385b4103ae91c3ce2";
-  const tag = "v4.12.0";
+  const sha = "be695ef95ce7c5ce23e6f9470c0fe7fd0dc1c2a6";
+  const tag = "v4.14.0";
   const notes = join(cwd, "notes.md");
   const workflow = {
     ...process.env, GITHUB_REPOSITORY: repo, GITHUB_SHA: sha, TAG: tag,
     WORKFLOW_NOTES: notes,
     VERIFIED_PLAN: JSON.stringify({ repo, sha, tag, assets: [] }),
   };
-  writeFileSync(notes, `## [4.12.0](https://github.com/uinaf/.github/compare/v4.11.0...v4.12.0) (2026-12-26)
+  writeFileSync(notes, `## [4.14.0](https://github.com/uinaf/.github/compare/v4.13.1...v4.14.0) (2026-12-26)
 
 ### Features
 
-* publish CLI archives with the notes from the same run ([60ac220](https://github.com/uinaf/.github/commit/${sha}))
+* verify npm commands, CSS exports and workspace packages ([be695ef](https://github.com/uinaf/.github/commit/${sha}))
 `);
   check([], workflow, true);
   writeFileSync(notes, "changed");

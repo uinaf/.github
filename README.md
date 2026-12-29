@@ -316,7 +316,7 @@ full commit SHA in the caller. The package job records the SHA-256 of the select
 grant before checking out project code. Each later job reads the file independently
 and stops if that grant changed. Edits to other packages can land during a release.
 
-Retain `binding.json`, `notes.md`
+Retain `binding.json`, `notes.md`, `authority.json`
 and `package.tgz` together from the original run. Each writer checks
 the original binding against the source commit and the pinned policy.
 
@@ -382,7 +382,12 @@ It checks npm's signed provenance against the caller commit and pinned workflow.
 `finalize-npm` checks the planner’s notes digest before writing. It compares
 the immutable GitHub release body with the original notes on every attempt.
 If the pinned inspector cannot finish, preserve the original artifact and
-release notes. Check the tag target against the run commit. Run a verified
+release notes. Check the tag target against the run commit. For manual inspection,
+put the artifact’s `authority.json` in the working directory beside `payload/`.
+Check its SHA-256 against the `npm policy: sha256:…` line from the original tag
+job. Use that pin as `POLICY` and keep the other three files inside `payload/`.
+The external policy contains only the grant selected for this release.
+Run a verified
 [`inspect-npm`](https://github.com/uinaf/wax#readme) with that artifact
 and the original run's inputs, including the original signer SHA.
 Only after it returns `complete`, check for an existing GitHub release or draft.
