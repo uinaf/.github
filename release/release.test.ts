@@ -1307,6 +1307,21 @@ test("import the installed ESM root and explicit subpaths from the consumer", as
   }
 });
 
+test("check explicit subpaths without requiring a root import", async (t) => {
+  const dir = scratch(t);
+  const root = join(dir, "node_modules", name);
+  mkdirSync(root, { recursive: true });
+  const exports = { "./assets/*": "./assets/*", "./guide": "./guide.md", "./meta": "./meta.mjs" };
+  writeFileSync(join(root, "package.json"), JSON.stringify({ name, exports }));
+  writeFileSync(join(root, "guide.md"), "  ");
+  await assert.rejects(smoke(dir, name, exports), /Empty Markdown/);
+  writeFileSync(join(root, "guide.md"), "# Guide");
+  await assert.rejects(smoke(dir, name, exports), /Cannot find module/);
+  writeFileSync(join(root, "meta.mjs"), "export default true;");
+  await smoke(dir, name, exports);
+  await assert.rejects(smoke(dir, name, { "./assets/*": "./assets/*" }), /explicit export/);
+});
+
 test("require nonempty CSS and an installed executable for each command", async (t) => {
   const dir = scratch(t);
   const root = join(dir, "node_modules", name);
