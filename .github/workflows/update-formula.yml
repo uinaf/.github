@@ -28,8 +28,11 @@ jobs:
 
   write:
     if: >-
-      (github.repository == 'uinaf/recall' || github.repository == 'uinaf/git-ship') &&
-      needs.prepare.outputs.writer == 'app' && needs.prepare.outputs.destination == 'uinaf/homebrew-tap'
+      needs.prepare.outputs.writer == 'app' &&
+      (((github.repository == 'uinaf/recall' || github.repository == 'uinaf/git-ship') &&
+        needs.prepare.outputs.destination == 'uinaf/homebrew-tap') ||
+       (github.repository == 'uinaf/wax-canary' &&
+        needs.prepare.outputs.destination == 'uinaf/homebrew-wax-canary'))
     needs: prepare
     runs-on: ubuntu-26.04
     timeout-minutes: 40
@@ -38,7 +41,8 @@ jobs:
       attestations: read
       id-token: write
     env:
-      POLICY: sha256:4872dfea12a87dc48ed1311163bcc18c12e45e98bcccbb6fce6d3a207f337783
+      TAP_REPOSITORY: ${{ needs.prepare.outputs.destination }}
+      POLICY: sha256:ab41beefb6baf788ef842639b0b6b229db4578c4a5628bd529c2137929a86e04
       BINDING: ${{ inputs.binding }}
       VERSION: ${{ inputs.version }}
     environment:
@@ -89,7 +93,7 @@ jobs:
           client-id: ${{ vars.UINAF_HOMEBREW_CLIENT_ID }}
           private-key: '' # v3.5.0 uses OIDC when empty
           owner: uinaf
-          repositories: homebrew-tap
+          repositories: ${{ needs.prepare.outputs.destination == 'uinaf/homebrew-wax-canary' && 'homebrew-wax-canary' || 'homebrew-tap' }}
           permission-contents: write
       - id: candidate
         if: steps.stage.outputs.state == 'changed'

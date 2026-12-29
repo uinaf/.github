@@ -31,7 +31,8 @@ jobs:
       contents: read
       attestations: read
     env: &track
-      POLICY: sha256:4872dfea12a87dc48ed1311163bcc18c12e45e98bcccbb6fce6d3a207f337783
+      TAP_REPOSITORY: uinaf/homebrew-tap
+      POLICY: sha256:ab41beefb6baf788ef842639b0b6b229db4578c4a5628bd529c2137929a86e04
       BINDING: ${{ inputs.binding }}
       VERSION: ${{ inputs.version }}
     outputs:

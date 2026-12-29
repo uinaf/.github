@@ -232,7 +232,9 @@ test("cask staging restores the planner and only pushes a changed, audited propo
   assert.match(prepare.if, /github.repository_id == '1330848886'/);
   assert.match(write.if, /needs.prepare.outputs.destination == 'uinaf\/homebrew-tap'/);
   for (const job of [prepare, write]) {
-    assert.deepEqual(job.env, { POLICY: pin, BINDING: "${{ inputs.binding }}", VERSION: "${{ inputs.version }}" });
+    assert.deepEqual(job.env, {
+      POLICY: pin, BINDING: "${{ inputs.binding }}", VERSION: "${{ inputs.version }}", TAP_REPOSITORY: "uinaf/homebrew-tap",
+    });
     const steps = job.steps;
     const notes = steps.findIndex(s => s.with?.path === "payload");
     assert(notes > 0 && notes < steps.findIndex(s => s.run?.startsWith("node scripts/wax.ts cask")));
@@ -300,6 +302,9 @@ function formulaPolicy(source: string, reviewSource: string) {
   }
   const checkout = repository(prepare, "actions/checkout@");
   const stage = repository(write, "actions/checkout@");
+  const steps = field(write, "steps");
+  assert(Array.isArray(steps));
+  const token = steps.find(step => step.id === "token");
   const push = repository(write, "pgaskin/push-signed-commits@", "${{ steps.candidate.outputs.branch }}");
   const reviewCheckout = repository(review, "actions/checkout@");
   const reviewPush = repository(review, "pgaskin/push-signed-commits@", "wax-review");
@@ -327,6 +332,8 @@ function formulaPolicy(source: string, reviewSource: string) {
     }
     if (evaluate(field(write, "if")) !== "true") return null;
     assert.equal(evaluate(stage), destination);
+    assert.equal(evaluate(field(field(write, "env"), "TAP_REPOSITORY")), destination);
+    assert.equal(`${token.with.owner}/${evaluate(token.with.repositories)}`, destination);
     return { destination, tap, writer: evaluate(push) };
   };
 }
@@ -336,6 +343,25 @@ test("manual formula commands pin the review policy and require dispatch", () =>
   for (const mode of ["route", "prepare", "stage", "readback", "reject-peer"]) {
     assert.deepEqual(formulaReviewArgs(mode, "workflow_dispatch"), ["formula", mode === "reject-peer" ? "stage" : mode, pin]);
     for (const event of [undefined, "push", "pull_request"]) assert.throws(() => formulaReviewArgs(mode, event));
+  }
+});
+
+test("the canary release grant and App token select only the primary canary tap", () => {
+  const source = readFileSync(join(import.meta.dirname, "../.github/workflows/update-formula.yml"), "utf8");
+  const live = formulaPolicy(source, readFileSync(join(import.meta.dirname, "../.github/workflows/review-formula.yml"), "utf8"));
+  const { grants } = JSON.parse(readFileSync(join(import.meta.dirname, "authority.json"), "utf8"));
+  const repository = "uinaf/wax-canary";
+  const signer = `${repository}/.github/workflows/release.yml`;
+  const destination = "uinaf/homebrew-wax-canary";
+  assert.deepEqual(grants.filter((g: Record<string, string>) => g.repo === repository && g.operation === "formula"), [{
+    repo: repository, repositoryId: 1514157219, track: "stable", workflow: "release.yml", event: "push", signer,
+    operation: "formula", package: "", destination: "tap", target: destination, targetId: 1514157212, path: "Formula/wax-canary.rb",
+  }]);
+  const caller = { repository, repository_id: "1514157219", event_name: "push", ref: "refs/heads/main", workflow_ref: `${signer}@refs/heads/main` };
+  const route = { destination, tap: "uinaf/wax-canary", writer: "app" };
+  assert.deepEqual(live(caller, route), { destination, tap: route.tap, writer: destination });
+  for (const other of ["uinaf/homebrew-tap", "uinaf/homebrew-wax-canary-secondary", "altaywtf/homebrew-wax-canary"]) {
+    assert.equal(live(caller, { ...route, destination: other }), null);
   }
 });
 
@@ -353,6 +379,7 @@ test("formula callers stay within their authorized checkout, audit and signed de
   for (const [repository, repository_id, destination, tapId] of [
     ["uinaf/recall", "1504695109", "uinaf/homebrew-tap", "1162945096"],
     ["uinaf/git-ship", "1504674175", "uinaf/homebrew-tap", "1162945096"],
+    ["uinaf/wax-canary", "1514157219", "uinaf/homebrew-wax-canary", "1514157212"],
     ["uinaf/homebrew-wax-canary", "1514157212", "uinaf/homebrew-wax-canary", "1514157212"],
     ["uinaf/homebrew-wax-canary-secondary", "1514482893", "uinaf/homebrew-wax-canary-secondary", "1514482893"],
     ["altaywtf/homebrew-wax-canary", "1514727698", "altaywtf/homebrew-wax-canary", "1514727698"],
@@ -394,6 +421,12 @@ test("formula callers stay within their authorized checkout, audit and signed de
     assert.deepEqual(route, { destination, tap, writer: review ? "review" : "app" });
     assert.deepEqual(live(caller, route), { destination, tap, writer: destination });
     assert.equal(live(caller, { ...route, destination: "other/homebrew-tap" }), null);
+    if (!review) {
+      const other = destination === "uinaf/homebrew-tap" ? "uinaf/homebrew-wax-canary" : "uinaf/homebrew-tap";
+      assert.equal(live(caller, { ...route, destination: other }), null);
+      assert.equal(live(caller, { ...route, writer: "review" }), null);
+      assert.equal(live({ ...caller, event_name: "workflow_dispatch" }, route), null);
+    }
     if (review) {
       const foreign = repository.startsWith("altaywtf/") ? "uinaf/homebrew-wax-canary" : "altaywtf/homebrew-wax-canary";
       assert.equal(live(caller, { ...route, destination: foreign }), null);
@@ -428,7 +461,7 @@ test("Slopwake requires only the environment secrets used by each writer", () =>
   }
 });
 
-test("only production writers exchange OIDC for a tap-scoped token after staging", () => {
+test("only release writers exchange OIDC for a tap-scoped token after staging", () => {
   for (const kind of ["formula", "cask"]) {
     const source = readFileSync(join(import.meta.dirname, `../.github/workflows/update-${kind}.yml`), "utf8");
     const workflow = load(source) as { on: { workflow_call: object }; jobs: Record<string, {
@@ -447,7 +480,9 @@ test("only production writers exchange OIDC for a tap-scoped token after staging
     assert.match(token.uses, /^actions\/create-github-app-token@[a-f0-9]{40}$/);
     assert.deepEqual(token.with, {
       "client-id": "${{ vars.UINAF_HOMEBREW_CLIENT_ID }}", "private-key": "", owner: "uinaf",
-      repositories: "homebrew-tap", "permission-contents": "write",
+      repositories: kind === "cask" ? "homebrew-tap"
+        : "${{ needs.prepare.outputs.destination == 'uinaf/homebrew-wax-canary' && 'homebrew-wax-canary' || 'homebrew-tap' }}",
+      "permission-contents": "write",
     });
     assert.equal(candidate.run, "bash scripts/tap.sh create");
     assert.equal(push.with.branch, "${{ steps.candidate.outputs.branch }}");

@@ -157,6 +157,7 @@ test("formula checks bind each caller to its own tap and command", () => {
   for (const [repo, id, tap, tool, event, workflow] of [
     ["uinaf/git-ship", "1504674175", "uinaf/tap", "git-ship", "push", "release"],
     ["uinaf/recall", "1504695109", "uinaf/tap", "recall", "push", "release"],
+    ["uinaf/wax-canary", "1514157219", "uinaf/wax-canary", "wax-canary", "push", "release"],
     ["uinaf/homebrew-wax-canary", "1514157212", "uinaf/wax-canary", "wax-canary", "workflow_dispatch", "formula"],
     ["uinaf/homebrew-wax-canary-secondary", "1514482893", "uinaf/wax-canary-secondary", "wax-canary", "workflow_dispatch", "formula"],
     ["altaywtf/homebrew-wax-canary", "1514727698", "altaywtf/wax-canary", "wax-canary", "workflow_dispatch", "formula"],
