@@ -50,7 +50,7 @@ jobs:
         run: '"$RUNNER_TEMP/wax-preview" plan-track stable project "$POLICY"'
         env:
           GH_TOKEN: ${{ github.token }}
-          POLICY: sha256:9aaae2122caf2c6da49c3f288a00b2093aa299e58c2c6e8d5f940fde36f23697
+          POLICY: sha256:4872dfea12a87dc48ed1311163bcc18c12e45e98bcccbb6fce6d3a207f337783
       - id: upload
         if: steps.plan.outputs.version != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
