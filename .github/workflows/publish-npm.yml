@@ -18,6 +18,7 @@ jobs:
     permissions:
       contents: read
     outputs:
+      policy: ${{ steps.authority.outputs.pin }}
       version: ${{ steps.plan.outputs.version }}
       previous: ${{ steps.plan.outputs.previous }}
       notes_digest: ${{ steps.plan.outputs.notes_digest }}
@@ -40,6 +41,10 @@ jobs:
         with:
           node-version: "26.15.1"
           package-manager-cache: false
+      - id: authority
+        run: node tools/release/npm-policy.ts
+        env:
+          GH_TOKEN: ${{ github.token }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: project
@@ -68,6 +73,7 @@ jobs:
           PREVIOUS: ${{ steps.plan.outputs.previous }}
           VERSION: ${{ steps.plan.outputs.version }}
           NOTES_DIGEST: ${{ steps.plan.outputs.notes_digest }}
+          POLICY: ${{ steps.authority.outputs.pin }}
       - id: upload
         if: steps.plan.outputs.version != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -78,6 +84,7 @@ jobs:
             package.tgz
             notes.md
             binding.json
+            authority.json
 
   tag:
     needs: package
@@ -94,7 +101,10 @@ jobs:
       - *tools
       - *install
       - &authority
-        run: cp tools/release/npm-authority.json authority.json
+        run: node tools/release/npm-policy.ts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_POLICY: ${{ needs.package.outputs.policy }}
       - &payload
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -105,7 +115,7 @@ jobs:
         name: Reserve npm tag
         run: '"$RUNNER_TEMP/wax-preview" reserve-npm "$POLICY" "$BINDING"'
         env: &candidate
-          POLICY: sha256:93807e4d2659c2027323718c26843fe676cde56441459b8160aa6f08389d2fcd
+          POLICY: ${{ needs.package.outputs.policy }}
           BINDING: ${{ needs.package.outputs.binding }}
           GH_TOKEN: ${{ github.token }}
           SIGNER_SHA: ${{ job.workflow_sha }}

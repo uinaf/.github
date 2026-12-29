@@ -307,7 +307,16 @@ Oxlint keep the base preset.
 Declare the npm package and release preset in the `stable` track of
 `wax.json`. Have the workflow owner review its repository ID, package,
 caller and signer in [the npm grants](release/npm-authority.json).
-Pin the policy digest in the workflow. Retain `binding.json`, `notes.md`
+For this organization, pin the policy digest in [npm-policy.ts](release/npm-policy.ts).
+For another organization, commit the same grant format to `release/npm-authority.json`
+on `main` in its public `.github` repository. Restrict edits there to release owners.
+Use the package repository's numeric ID, caller filename and the signer
+`uinaf/.github/.github/workflows/publish-npm.yml`. Pin the reusable workflow by
+full commit SHA in the caller. The package job records the SHA-256 of the selected
+grant before checking out project code. Each later job reads the file independently
+and stops if that grant changed. Edits to other packages can land during a release.
+
+Retain `binding.json`, `notes.md`, `authority.json`
 and `package.tgz` together from the original run. Each writer checks
 the original binding against the source commit and the pinned policy.
 
@@ -319,6 +328,9 @@ file, the `release` environment and direct publication.
 The package builds with `prepublishOnly` or `prepack`. Export the root or
 provide CLI commands through `bin`. The install trial imports JavaScript and
 JSON, reads CSS and checks each installed command's target and syntax.
+For extra consumer checks, define a `test:archive` package script. It receives
+the absolute tarball path in the read-only build job. If it fails or changes
+the archive, publication stops.
 For a package with `bin`, provide `.github/test-installed.mjs` in the caller.
 Its default export runs only in the read-only packaging job. It receives the
 temporary consumer directory, a helper for running installed commands and
@@ -370,7 +382,12 @@ It checks npm's signed provenance against the caller commit and pinned workflow.
 `finalize-npm` checks the planner’s notes digest before writing. It compares
 the immutable GitHub release body with the original notes on every attempt.
 If the pinned inspector cannot finish, preserve the original artifact and
-release notes. Check the tag target against the run commit. Run a verified
+release notes. Check the tag target against the run commit. For manual inspection,
+put the artifact’s `authority.json` in the working directory beside `payload/`.
+Check its SHA-256 against the `npm policy: sha256:…` line from the original tag
+job. Use that pin as `POLICY` and keep the other three files inside `payload/`.
+The external policy contains only the grant selected for this release.
+Run a verified
 [`inspect-npm`](https://github.com/uinaf/wax#readme) with that artifact
 and the original run's inputs, including the original signer SHA.
 Only after it returns `complete`, check for an existing GitHub release or draft.

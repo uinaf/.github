@@ -9,6 +9,7 @@ mock.method(childProcess, "execFileSync", (program: string, args: string[], opti
   if (program === "pnpm") {
     assert.equal(options.cwd, "project/packages/react-json-logic");
     appendFileSync("events", `${args.slice(0, 2).join(" ")}\n`);
+    if (args[1] === "test:archive") args = [...args.slice(0, 2), "--", ...args.slice(2)];
     return exec("npm", ["--offline", ...args], options);
   }
   if (program === "npm") {

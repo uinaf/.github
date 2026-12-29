@@ -3,13 +3,13 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-export function packageTarget(repository: string, config: unknown) {
+export function packageTarget(repository: string, config: unknown, policy = readFileSync(new URL("./npm-authority.json", import.meta.url))) {
   assert(config && typeof config === "object" && "version" in config && config.version === 1);
   assert("tracks" in config && Array.isArray(config.tracks));
   const tracks = config.tracks.filter(track => track.name === "stable");
   assert.equal(tracks.length, 1);
   const { package: name, packageDirectory: directory = "." } = tracks[0];
-  const { grants } = JSON.parse(readFileSync(new URL("./npm-authority.json", import.meta.url), "utf8"));
+  const { grants } = JSON.parse(policy.toString("utf8"));
   const matches = grants.filter((g: Record<string, unknown>) =>
     g.repo === repository && g.track === "stable" && g.operation === "npm");
   assert.equal(matches.length, 1, "Missing or ambiguous npm grant");
@@ -27,7 +27,9 @@ export function target() {
   assert.equal(process.env.GITHUB_REF, "refs/heads/main");
   assert(repository && /^[\w-]+\/[\w-][\w.-]*$/.test(repository));
   assert(sha && /^[a-f0-9]{40}$/.test(sha));
-  const pkg = packageTarget(repository, JSON.parse(readFileSync("project/wax.json", "utf8")));
+  const policy = readFileSync("authority.json");
+  assert.equal(`sha256:${createHash("sha256").update(policy).digest("hex")}`, process.env.POLICY);
+  const pkg = packageTarget(repository, JSON.parse(readFileSync("project/wax.json", "utf8")), policy);
   assert.equal(process.env.GITHUB_WORKFLOW_REF, `${repository}/${pkg.workflow}@refs/heads/main`);
   return { repository, sha, ...pkg };
 }
