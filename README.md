@@ -130,16 +130,18 @@ The [primary](https://github.com/uinaf/homebrew-wax-canary),
 `formula.yml` on main through [review-formula.yml](.github/workflows/review-formula.yml).
 Wax selects the destination before checkout. Each tap must reject the other
 checkout before it can sign its own `wax-review` branch with its repository
-token. Only Recall and git-ship can enter the production writer.
+token. These dispatches never request an App token.
 
-Recall and git-ship call [update-formula.yml](.github/workflows/update-formula.yml)
-after inspection. Pass `version` without `v`, `notes-id` and `binding`
+Recall, git-ship and wax-canary call [update-formula.yml](.github/workflows/update-formula.yml)
+from `release.yml` after successful inspection on a push to `main`.
+Set the stable track's `destination` to `tap` in `wax.json`.
+Pass `version` without `v`, `notes-id` and `binding`
 from the original track planner. Upgrade the planner and formula call together.
 Version-only callers must stay on their previous pin. Isolated dispatch
 passes empty planner inputs through `review-formula.yml`.
 Both preparation and staging restore
 the binding and verify the pinned grant. Grant `contents: read` and
-`attestations: read`. Production callers also grant `id-token: write`.
+`attestations: read`. Release callers also grant `id-token: write`.
 Isolated reviews call the read-only [formula audit](.github/workflows/audit-formula.yml).
 
 The formula and cask writers use GitHub App workload federation. Set
@@ -147,10 +149,13 @@ The formula and cask writers use GitHub App workload federation. Set
 changing the writer pin, authorize its exact `job_workflow_ref` for the
 caller's `release.yml` on pushes to `main`, restricted to the `release`
 environment ID. Keep the previous pin authorized until its runs finish.
-The App needs Contents write on `uinaf/homebrew-tap` only.
+Each token requests Contents write for one repository. Recall, git-ship and
+Slopwake use `uinaf/homebrew-tap`. Only `uinaf/wax-canary` writes
+`Formula/wax-canary.rb` in `uinaf/homebrew-wax-canary` through the App.
 
 After staging, the writer signs a candidate and waits for the tap's push
-verification on that commit. If `main` moves, rerun failed jobs to stage
+verification (`verify.yml` on `homebrew-candidate/**`) on that commit,
+using the caller token to read CI. If `main` moves, rerun failed jobs to stage
 against the new base. Promotion only fast-forwards `main`.
 
 Keep dependencies, installation and tests in the

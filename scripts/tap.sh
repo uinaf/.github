@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-repo=repos/uinaf/homebrew-tap
+case "$TAP_REPOSITORY" in
+  uinaf/homebrew-tap) tap_id=1162945096 ;;
+  uinaf/homebrew-wax-canary) tap_id=1514157212 ;;
+  *) exit 1 ;;
+esac
+repo="repos/$TAP_REPOSITORY"
 branch="homebrew-candidate/$GITHUB_REPOSITORY_ID-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 [[ $BASE =~ ^[a-f0-9]{40}$ && $BASE == "$(git -C homebrew-tap rev-parse HEAD)" ]]
 
@@ -51,9 +56,9 @@ verification() {
 }
 while (( SECONDS < deadline )); do
   run=$(verification |
-    jq -r --arg sha "$TAP_OID" --arg branch "$branch" '
+    jq -r --arg sha "$TAP_OID" --arg branch "$branch" --argjson id "$tap_id" '
       [.workflow_runs[] | select(.head_sha == $sha and .head_branch == $branch and
-        .head_repository.id == 1162945096 and .event == "push" and
+        .head_repository.id == $id and .event == "push" and
         .path == ".github/workflows/verify.yml")] |
       if length == 0 then "waiting" elif length != 1 then error("ambiguous verification")
       else .[0] | if .status == "completed" then .conclusion else "waiting" end end')

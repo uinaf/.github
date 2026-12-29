@@ -12,10 +12,12 @@ BASE=$(git -C homebrew-tap rev-parse HEAD)
 TAP_OID=$(git -C homebrew-tap rev-parse :recipe)
 export BASE TAP_OID GITHUB_REPOSITORY_ID=42 GITHUB_RUN_ID=3 GITHUB_RUN_ATTEMPT=1
 export RUNNER_TEMP=$tmp GITHUB_OUTPUT=$tmp/output GH_TOKEN=writer READ_TOKEN=reader
+export TAP_REPOSITORY=uinaf/homebrew-tap EXPECTED_ID=1162945096
 cat > gh <<'EOF'
 #!/usr/bin/env bash
 set -eu
 branch=homebrew-candidate/42-3-1
+[[ $* == *" repos/$TAP_REPOSITORY/"* ]]
 case "$*" in
   *"api -X PATCH "*)
     [[ $GH_TOKEN == writer && $* == *"refs/heads/main -f sha=$TAP_OID -F force=false --silent" ]]
@@ -37,7 +39,7 @@ case "$*" in
     if [[ $fault == denied ]]; then echo 'gh: Forbidden (HTTP 403)' >&2; exit 1; fi
     result=success
     if [[ $fault == failed ]]; then result=failure; fi
-    echo "{\"workflow_runs\":[{\"head_sha\":\"$TAP_OID\",\"head_branch\":\"$branch\",\"head_repository\":{\"id\":1162945096},\"event\":\"push\",\"path\":\".github/workflows/verify.yml\",\"status\":\"completed\",\"conclusion\":\"$result\"}]}" ;;
+    echo "{\"workflow_runs\":[{\"head_sha\":\"$TAP_OID\",\"head_branch\":\"$branch\",\"head_repository\":{\"id\":$EXPECTED_ID},\"event\":\"push\",\"path\":\".github/workflows/verify.yml\",\"status\":\"completed\",\"conclusion\":\"$result\"}]}" ;;
   *"/git/ref/heads/main "*) [[ $fault == stale ]] && echo moved || echo "$BASE" ;;
   *"/git/ref/heads/$branch "*)
     case $fault in
@@ -48,8 +50,12 @@ case "$*" in
   *) exit 2 ;;
 esac
 EOF
-chmod +x gh
-ln -s /usr/bin/true sleep
+cat > ./sleep <<'EOF'
+#!/usr/bin/env bash
+# Fail on an unexpected CI wait, but allow transient API retries.
+[[ $1 != 15 ]]
+EOF
+chmod +x gh sleep
 export PATH="$tmp:$PATH"
 bash "$script" create
 [[ -e created && $(cat output) == branch=homebrew-candidate/42-3-1 ]]
@@ -74,3 +80,14 @@ for fault in tree moved failed stale transient outage denied none; do
     denied) [[ $(wc -l < requests) -eq 1 ]] ;;
   esac
 done
+
+rm -f promoted deleted created
+if TAP_REPOSITORY=uinaf/homebrew-wax-canary-secondary bash "$script" create; then exit 1; fi
+[[ ! -e created ]]
+export TAP_REPOSITORY=uinaf/homebrew-wax-canary EXPECTED_ID=1514157212
+bash "$script" create
+if EXPECTED_ID=1162945096 fault=none bash "$script" promote; then exit 1; fi
+[[ ! -e promoted ]]
+fault=none bash "$script" promote
+fault=none bash "$script" cleanup
+[[ -e created && -e promoted && -e deleted ]]

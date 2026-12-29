@@ -140,6 +140,20 @@
       "target": "",
       "targetId": 0,
       "path": ""
+    },
+    {
+      "repo": "uinaf/wax-canary",
+      "repositoryId": 1514157219,
+      "track": "stable",
+      "workflow": "release.yml",
+      "event": "push",
+      "signer": "uinaf/wax-canary/.github/workflows/release.yml",
+      "operation": "formula",
+      "package": "",
+      "destination": "tap",
+      "target": "uinaf/homebrew-wax-canary",
+      "targetId": 1514157212,
+      "path": "Formula/wax-canary.rb"
     }
   ]
 }
