@@ -48,11 +48,8 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           persist-credentials: false
-      - &node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 26.15.1
-          package-manager-cache: false
+      - &wax
+        uses: uinaf/wax/setup/pinned@e2450205522cc34f122ec5801dbeea797e1fe710 # Wax 1.0.1
       - run: node scripts/cask.ts check
         env:
           VERSION: ${{ inputs.version }}
@@ -103,7 +100,11 @@ jobs:
       contents: read
     steps:
       - *tools
-      - *node
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.15.1
+          package-manager-cache: false
       - &brew
         uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
       - run: brew tap uinaf/tap
@@ -135,7 +136,7 @@ jobs:
     env: *track
     steps:
       - *tools
-      - *node
+      - *wax
       - *check-notes
       - *notes
       - *tap

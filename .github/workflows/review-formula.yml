@@ -43,11 +43,8 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           persist-credentials: false
-      - &node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 26.15.1
-          package-manager-cache: false
+      - &wax
+        uses: uinaf/wax/setup/pinned@e2450205522cc34f122ec5801dbeea797e1fe710 # Wax 1.0.1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ github.repository == 'uinaf/homebrew-wax-canary' && 'uinaf/homebrew-wax-canary-secondary' || 'uinaf/homebrew-wax-canary' }}
@@ -69,7 +66,7 @@ jobs:
     env: *proposal
     steps:
       - *tools
-      - *node
+      - *wax
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ needs.audit.outputs.destination }}

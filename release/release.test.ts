@@ -249,6 +249,31 @@ test("each publication job installs the same pinned Wax before reading payloads"
   }
 });
 
+test("each Linux tap job installs the planner's Wax once before handling tap inputs", () => {
+  type Step = { uses?: string; run?: string; with?: { path?: string } };
+  function jobs(name: string) {
+    const source = readFileSync(join(import.meta.dirname, `../.github/workflows/${name}.yml`), "utf8");
+    return (load(source) as { jobs: Record<string, { steps: Step[]; "runs-on": string }> }).jobs;
+  }
+  const pin = jobs("plan-track").plan.steps.find(s => s.uses?.startsWith("uinaf/wax/setup/pinned@"));
+  assert(pin);
+  for (const name of ["audit-formula", "review-formula", "update-formula", "update-cask"]) {
+    for (const [job, { steps, "runs-on": runner }] of Object.entries(jobs(name))) {
+      if (!steps) continue;
+      const installs = steps.filter(s => s.uses?.startsWith("uinaf/wax/"));
+      if (runner.startsWith("macos-")) {
+        assert.deepEqual(installs, []);
+        continue;
+      }
+      assert.deepEqual(installs, [pin], `${name}/${job}`);
+      assert(!steps.some(s => s.uses?.startsWith("actions/setup-node@")));
+      const input = steps.findIndex(s => s.uses?.startsWith("actions/download-artifact@") ||
+        s.with?.path === "homebrew-tap" || s.run?.startsWith("node scripts/"));
+      assert(steps.indexOf(installs[0]) < input);
+    }
+  }
+});
+
 test("cask staging restores the planner and only pushes a changed, audited proposal", () => {
   type Step = { run: string; if: string; env: Record<string, string>; with: Record<string, string> };
   type Job = { if: string; env: Record<string, string>; steps: Step[] };
@@ -393,7 +418,10 @@ test("the canary release grant and App token select only the primary canary tap"
   }
 });
 
-test("formula callers stay within their authorized checkout, audit and signed destination", nativeTest, (t) => {
+const tapWax = process.env.WAX_TAP;
+test("formula callers stay within their authorized checkout, audit and signed destination", {
+  skip: !tapWax && !previewEnabled && "Set WAX_TAP or WAX_PREVIEW",
+}, (t) => {
   const source = readFileSync(join(import.meta.dirname, "../.github/workflows/update-formula.yml"), "utf8");
   const live = formulaPolicy(source, readFileSync(join(import.meta.dirname, "../.github/workflows/review-formula.yml"), "utf8"));
   const cwd = scratch(t);
@@ -422,7 +450,7 @@ test("formula callers stay within their authorized checkout, audit and signed de
     const resolve = (id: string, fault = "") => {
       writeFileSync(output, "");
       const args = fault === "bare" ? ["formula", "route"] : routeArgs;
-      const result = spawnSync(preview(), args, { cwd, encoding: "utf8", env: {
+      const result = spawnSync(tapWax ?? preview(), args, { cwd, encoding: "utf8", env: {
         PATH: `${cwd}:${process.env.PATH}`, GITHUB_ACTIONS: "true", GITHUB_OUTPUT: output,
         GITHUB_REPOSITORY: repository, GITHUB_REPOSITORY_ID: repository_id, GITHUB_SHA: "a".repeat(40),
         GITHUB_REF: caller.ref, GITHUB_WORKFLOW_REF: caller.workflow_ref, GITHUB_EVENT_NAME: caller.event_name,

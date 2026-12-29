@@ -101,6 +101,8 @@ export function verifyPlatform(image: string, platform: string, read = inspectIm
   assert.equal(`${config.os}/${config.architecture}`, platform, "Wrong image platform");
 }
 
+// An older runner must fail rather than silently skip the command handlers.
+assert.equal(typeof import.meta.main, "boolean", "Node must support import.meta.main");
 if (import.meta.main && process.argv[2] === "install-preview") {
   assert(process.env.RUNNER_TEMP);
   const cwd = mkdtempSync(join(process.env.RUNNER_TEMP, "preview-"));
@@ -113,9 +115,10 @@ if (import.meta.main && process.argv[2] === "install-preview") {
   }
 } else if (import.meta.main) {
   const container = process.argv[2] === "inspect-ghcr" ? containerArgs(process.env) : undefined;
+  const tap = process.argv[2] === "formula" || process.argv[2] === "cask";
   const cwd = mkdtempSync(join(tmpdir(), "wax-"));
   try {
-    install(cwd);
+    if (!tap) install(cwd);
     if (container) {
       execFileSync(join(cwd, "wax"), container, { stdio: "inherit", timeout: 360_000 });
       if (process.env.ARTIFACT_TYPE) {
@@ -124,7 +127,7 @@ if (import.meta.main && process.argv[2] === "install-preview") {
         verifyPlatform(`ghcr.io/${container[1]}@${container[2]}`, process.env.PLATFORM ?? "");
         verifyTags(container);
       }
-    } else if (process.argv[2] === "formula" || process.argv[2] === "cask") {
+    } else if (tap) {
       assert.equal(process.argv.length, 4);
       assert(process.argv[2] === "formula" || process.env.GITHUB_EVENT_NAME === "push");
       if (process.env.GITHUB_EVENT_NAME === "push") {
@@ -132,19 +135,19 @@ if (import.meta.main && process.argv[2] === "install-preview") {
         assert(POLICY && BINDING);
         for (const file of ["notes.md", "binding.json"]) copyFileSync(join("payload", file), file);
         copyFileSync("release/authority.json", "authority.json");
-        execFileSync(join(cwd, "wax"), [process.argv[2], process.argv[3], POLICY, BINDING], { stdio: "inherit", timeout: 480_000 });
+        execFileSync("wax", [process.argv[2], process.argv[3], POLICY, BINDING], { stdio: "inherit", timeout: 480_000 });
       } else if (process.argv[3] === "reject-peer") {
         const remote = execFileSync("git", ["-C", "homebrew-tap", "remote", "get-url", "origin"], { encoding: "utf8" }).trim();
         assert.notEqual(remote.replace(/\.git$/, ""), `https://github.com/${process.env.GITHUB_REPOSITORY}`);
         const args = formulaReviewArgs(process.argv[3], process.env.GITHUB_EVENT_NAME);
-        const result = spawnSync(join(cwd, "wax"), args, { encoding: "utf8", timeout: 480_000 });
+        const result = spawnSync("wax", args, { encoding: "utf8", timeout: 480_000 });
         assert.equal(result.status, 1, result.stderr);
         assert.deepEqual(JSON.parse(result.stdout), { state: "conflict" });
         assert.equal(execFileSync("git", ["-C", "homebrew-tap", "status", "--porcelain"]).length, 0);
         console.log(`Wax rejected ${remote} without staging changes`);
       } else {
         const args = formulaReviewArgs(process.argv[3], process.env.GITHUB_EVENT_NAME);
-        execFileSync(join(cwd, "wax"), args, { stdio: "inherit", timeout: 480_000 });
+        execFileSync("wax", args, { stdio: "inherit", timeout: 480_000 });
       }
     } else if (["inspect-npm", "decide-npm", "reserve-npm", "finalize-npm"].includes(process.argv[2])) {
       const [command, ...pins] = process.argv.slice(2);
