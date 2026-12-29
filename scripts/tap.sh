@@ -12,24 +12,43 @@ if [[ $1 == create ]]; then
   exit 0
 fi
 
-[[ $1 == promote && $TAP_OID =~ ^[a-f0-9]{40}$ ]]
 ref() {
   gh api "$repo/git/ref/heads/$1" --jq '.object.sha'
 }
+if [[ $1 == cleanup ]]; then
+  # A failed push may leave the original base or an unacknowledged commit.
+  # Only delete a ref we can identify from the action's own outputs.
+  if [[ $(ref "$branch") == "${TAP_OID:-$BASE}" ]]; then
+    gh api -X DELETE "$repo/git/refs/heads/$branch" --silent
+  else
+    echo "::warning::Preserving changed or unknown branch $branch"
+  fi
+  exit 0
+fi
+[[ $1 == promote && $TAP_OID =~ ^[a-f0-9]{40}$ ]]
 gh api "$repo/commits/$TAP_OID" | jq -e --arg base "$BASE" --arg tree "$(<"$RUNNER_TEMP/tap-tree")" '
   .commit.verification.verified and .author.login == "uinaf-homebrew[bot]" and
   [.parents[].sha] == [$base] and .commit.tree.sha == $tree and (.files | length == 1)
 ' >/dev/null
-trap 'if [[ $(ref "$branch") == "$TAP_OID" ]]; then
-  gh api -X DELETE "$repo/git/refs/heads/$branch" --silent ||
-    echo "::warning::Could not remove $branch"
-fi' EXIT
 
 # Read public CI with the caller token. The App only needs Contents write.
 deadline=$((SECONDS + 1800))
+verification() {
+  local response attempt
+  for attempt in 1 2 3 4; do
+    if response=$(GH_TOKEN="$READ_TOKEN" gh api \
+      "$repo/actions/workflows/verify.yml/runs?event=push&branch=$branch&head_sha=$TAP_OID" 2>"$RUNNER_TEMP/verify-error"); then
+      printf '%s\n' "$response"
+      return 0
+    fi
+    cat "$RUNNER_TEMP/verify-error" >&2
+    grep -Eq 'HTTP 5[0-9]{2}' "$RUNNER_TEMP/verify-error" || return 1
+    (( attempt < 4 && SECONDS + 2 ** attempt < deadline )) || return 1
+    sleep "$((2 ** attempt))"
+  done
+}
 while (( SECONDS < deadline )); do
-  run=$(GH_TOKEN="$READ_TOKEN" gh api \
-    "$repo/actions/workflows/verify.yml/runs?event=push&branch=$branch&head_sha=$TAP_OID" |
+  run=$(verification |
     jq -r --arg sha "$TAP_OID" --arg branch "$branch" '
       [.workflow_runs[] | select(.head_sha == $sha and .head_branch == $branch and
         .head_repository.id == 1162945096 and .event == "push" and

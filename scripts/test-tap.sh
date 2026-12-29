@@ -28,24 +28,43 @@ case "$*" in
     echo "{\"commit\":{\"verification\":{\"verified\":true},\"tree\":{\"sha\":\"$tree\"}},\"author\":{\"login\":\"uinaf-homebrew[bot]\"},\"parents\":[{\"sha\":\"$BASE\"}],\"files\":[{}]}" ;;
   *"/actions/workflows/verify.yml/runs?"*)
     [[ $GH_TOKEN == reader ]]
+    echo request >> requests
+    if [[ $fault == transient && $(wc -l < requests) -eq 1 || $fault == outage ]]; then
+      echo 'gh: Unavailable (HTTP 503)' >&2; exit 1
+    fi
+    if [[ $fault == denied ]]; then echo 'gh: Forbidden (HTTP 403)' >&2; exit 1; fi
     result=success
     if [[ $fault == failed ]]; then result=failure; fi
     echo "{\"workflow_runs\":[{\"head_sha\":\"$TAP_OID\",\"head_branch\":\"$branch\",\"head_repository\":{\"id\":1162945096},\"event\":\"push\",\"path\":\".github/workflows/verify.yml\",\"status\":\"completed\",\"conclusion\":\"$result\"}]}" ;;
   *"/git/ref/heads/main "*) [[ $fault == stale ]] && echo moved || echo "$BASE" ;;
-  *"/git/ref/heads/$branch "*) [[ $fault == moved ]] && echo moved || echo "$TAP_OID" ;;
+  *"/git/ref/heads/$branch "*)
+    case $fault in
+      moved) echo moved ;;
+      unpushed) echo "$BASE" ;;
+      *) echo "$TAP_OID" ;;
+    esac ;;
   *) exit 2 ;;
 esac
 EOF
 chmod +x gh
+ln -s /usr/bin/true sleep
 export PATH="$tmp:$PATH"
 bash "$script" create
 [[ -e created && $(cat output) == branch=homebrew-candidate/42-3-1 ]]
-for fault in tree moved failed stale none; do
-  rm -f promoted deleted
+fault=unpushed TAP_OID='' bash "$script" cleanup
+[[ -e deleted ]]
+for fault in tree moved failed stale transient outage denied none; do
+  rm -f promoted deleted requests
   if fault=$fault bash "$script" promote; then
-    [[ $fault == none && -e promoted && -e deleted ]]
+    [[ ( $fault == none || $fault == transient ) && -e promoted ]]
   else
-    [[ $fault != none && ! -e promoted ]]
-    if [[ $fault == moved ]]; then [[ ! -e deleted ]]; fi
+    [[ $fault != none && $fault != transient && ! -e promoted ]]
   fi
+  fault=$fault bash "$script" cleanup
+  if [[ $fault == moved ]]; then [[ ! -e deleted ]]; else [[ -e deleted ]]; fi
+  case $fault in
+    transient) [[ $(wc -l < requests) -eq 2 ]] ;;
+    outage) [[ $(wc -l < requests) -eq 4 ]] ;;
+    denied) [[ $(wc -l < requests) -eq 1 ]] ;;
+  esac
 done

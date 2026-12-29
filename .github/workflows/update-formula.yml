@@ -121,6 +121,12 @@ jobs:
           BASE: ${{ steps.stage.outputs.base }}
           PROPOSAL: ${{ needs.prepare.outputs.proposal }}
           TAP_OID: ${{ steps.commit.outputs.pushed-oid }}
+      - if: always() && steps.candidate.outcome == 'success'
+        run: bash scripts/tap.sh cleanup
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          BASE: ${{ steps.stage.outputs.base }}
+          TAP_OID: ${{ steps.commit.outputs.pushed-oid }}
 
   installed:
     needs: [prepare, write]

@@ -240,7 +240,7 @@ test("cask staging restores the planner and only pushes a changed, audited propo
   }
   assert.deepEqual(prepare.steps.map(s => s.run).filter(cmd => cmd?.startsWith("node ")),
     ["node scripts/cask.ts check", "node scripts/wax.ts cask route", "node scripts/cask.ts verify-signed", "node scripts/wax.ts cask prepare"]);
-  const [stage, , , push, , readback] = write.steps.slice(-6);
+  const [stage, , , push, , readback] = write.steps.slice(-7);
   assert.equal(stage.run, "node scripts/wax.ts cask stage");
   assert.equal(stage.env.ORIGINAL, "${{ needs.prepare.outputs.original }}");
   assert.equal(stage.env.PROPOSAL, "${{ needs.prepare.outputs.proposal }}");
@@ -438,7 +438,9 @@ test("only production writers exchange OIDC for a tap-scoped token after staging
     assert(!source.includes("secrets."));
     for (const [name, job] of Object.entries(workflow.jobs))
       assert.equal(job.permissions["id-token"], name === "write" ? "write" : undefined);
-    const [stage, token, candidate, push, promote, readback] = workflow.jobs.write.steps.slice(-6);
+    const [stage, token, candidate, push, promote, readback, cleanup] = workflow.jobs.write.steps.slice(-7);
+    assert.equal(cleanup.if, "always() && steps.candidate.outcome == 'success'");
+    assert.equal(cleanup.run, "bash scripts/tap.sh cleanup");
     assert.equal(stage.id, "stage");
     for (const step of [token, candidate, push, promote, readback])
       assert.equal(step.if, "steps.stage.outputs.state == 'changed'");
@@ -485,7 +487,7 @@ test("only an audited, freshly staged formula can reach the signed push", () => 
       original: "${{ needs.prepare.outputs.original }}",
     } },
   } });
-  const [stage, , , push, , readback] = write.steps.slice(-6);
+  const [stage, , , push, , readback] = write.steps.slice(-7);
   assert.equal(stage.run, "node scripts/wax.ts formula stage");
   assert.equal(stage.env.ORIGINAL, "${{ needs.prepare.outputs.original }}");
   assert.equal(stage.env.PROPOSAL, "${{ needs.prepare.outputs.proposal }}");

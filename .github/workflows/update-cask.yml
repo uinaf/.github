@@ -182,6 +182,12 @@ jobs:
           TAP_OID: ${{ steps.commit.outputs.pushed-oid }}
           BASE: ${{ steps.stage.outputs.base }}
           PROPOSAL: ${{ needs.prepare.outputs.proposal }}
+      - if: always() && steps.candidate.outcome == 'success'
+        run: bash scripts/tap.sh cleanup
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          BASE: ${{ steps.stage.outputs.base }}
+          TAP_OID: ${{ steps.commit.outputs.pushed-oid }}
 
   smoke:
     needs: [prepare, audit, write]
