@@ -11,6 +11,7 @@ import { isAbsolute, join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { gitEnv, plan as sharedPlan } from "./planner.fixture.ts";
 import { digest, packageTarget, target, verifyArchive } from "./archive.ts";
+import { npmPolicy } from "./npm-policy.ts";
 
 const wax = process.env.WAX_PREVIEW;
 const differential = process.env.WAX_DIFFERENTIAL === "1" || process.env.GITHUB_ACTIONS === "true" || !!wax;
@@ -536,6 +537,34 @@ test("only an audited, freshly staged formula can reach the signed push", () => 
   assert.equal(readback.env.PROPOSAL, stage.env.PROPOSAL);
 });
 
+test("npm grants come from the caller's owner and stay fixed through publication", () => {
+  const repo = "example/library";
+  const env = { GITHUB_REPOSITORY: repo, GITHUB_REPOSITORY_ID: "4321",
+    GITHUB_WORKFLOW_REF: `${repo}/.github/workflows/ci.yml@refs/heads/main` };
+  const grant = { repo, repositoryId: 4321, workflow: "ci.yml", operation: "npm", track: "stable",
+    event: "push", package: "@example/library", signer: "uinaf/.github/.github/workflows/publish-npm.yml" };
+  const bytes = Buffer.from(JSON.stringify({ version: 1, grants: [grant] }));
+  const result = npmPolicy(env, path => {
+    assert.equal(path, "repos/example/.github/contents/release/npm-authority.json?ref=main");
+    return bytes;
+  });
+  assert.equal(result.pin, sha256(bytes));
+  const writer = { ...env, EXPECTED_POLICY: result.pin };
+  assert.deepEqual(npmPolicy(writer, () => bytes), result);
+  assert.throws(() => npmPolicy(writer, () => Buffer.concat([bytes, Buffer.from("\n")])), /policy changed/);
+  for (const change of [{ repo: "other/library" }, { repositoryId: 4 }, { workflow: "release.yml" },
+    { signer: "other/tools/.github/workflows/publish-npm.yml" }, { event: "pull_request" }]) {
+    assert.throws(() => npmPolicy(env, () => Buffer.from(JSON.stringify({ version: 1, grants: [{ ...grant, ...change }] }))));
+  }
+  const config = (name: string) => ({ version: 1, tracks: [{ name: "stable", package: name }] });
+  assert.equal(packageTarget(repo, config(grant.package), bytes).name, grant.package);
+  assert.throws(() => packageTarget(repo, config("@other/library"), bytes));
+  const internal = JSON.parse(readFileSync(new URL("./npm-authority.json", import.meta.url), "utf8")).grants[0];
+  npmPolicy({ GITHUB_REPOSITORY: internal.repo, GITHUB_REPOSITORY_ID: String(internal.repositoryId),
+    GITHUB_WORKFLOW_REF: `${internal.repo}/.github/workflows/${internal.workflow}@refs/heads/main` },
+    () => assert.fail("Bundled callers must never consult external policy"));
+});
+
 function uploadCommand() {
   const workflow = load(readFileSync(join(import.meta.dirname, "../.github/workflows/publish-npm.yml"), "utf8"));
   assert(workflow && typeof workflow === "object" && "jobs" in workflow && !("env" in workflow));
@@ -951,11 +980,14 @@ test("build the unscoped workspace and install its versioned archive offline", (
   const output = join(cwd, "result");
   const notes = "## 1.0.1\n";
   writeFileSync(join(cwd, "notes.md"), notes);
+  const authority = readFileSync(new URL("./npm-authority.json", import.meta.url));
+  writeFileSync(join(cwd, "authority.json"), authority);
   const pack = () => execFileSync(process.execPath, [
     "--experimental-import-meta-resolve", "--import", new URL("./pack.fixture.ts", import.meta.url).href,
     join(import.meta.dirname, "package.ts"),
   ], { cwd, timeout: 30000, stdio: "pipe", env: {
     PATH: process.env.PATH, HOME: cwd, TMPDIR: cwd, SCENARIO: "pack", GH_TOKEN: "planning-fixture",
+    POLICY: sha256(authority),
     PREVIOUS: "v1.0.0", VERSION: "1.0.1", NOTES_DIGEST: `sha256:${createHash("sha256").update(notes).digest("hex")}`,
     GITHUB_REPOSITORY: "uinaf/react-json-logic", GITHUB_SHA: sha, GITHUB_REF: "refs/heads/main", GITHUB_OUTPUT: output,
     GITHUB_WORKFLOW_REF: "uinaf/react-json-logic/.github/workflows/ci.yml@refs/heads/main",
@@ -964,6 +996,16 @@ test("build the unscoped workspace and install its versioned archive offline", (
   assert.equal(readFileSync(join(cwd, "events"), "utf8"), "run prepublishOnly\nrun prepack\npack --ignore-scripts\n");
   assert.equal(readFileSync(output, "utf8"), `digest=${digest(join(cwd, "package.tgz"))}\n`);
   rmSync(output);
+  const originalManifest = readFileSync(join(root, "package.json"), "utf8");
+  const withTrial = JSON.parse(originalManifest);
+  withTrial.scripts["test:archive"] = "node trial.mjs";
+  writeFileSync(join(root, "package.json"), JSON.stringify(withTrial));
+  writeFileSync(join(root, "trial.mjs"), `import { appendFileSync } from "node:fs";
+    if (process.env.GH_TOKEN || !process.argv[2].endsWith("/package.tgz")) throw Error("Unexpected trial");
+    appendFileSync(process.argv[2], "changed");`);
+  assert.throws(pack, /installation trial changed the archive/);
+  assert(!existsSync(output));
+  writeFileSync(join(root, "package.json"), originalManifest);
   writeFileSync(join(cwd, "notes.md"), "changed");
   assert.throws(pack, /Release notes changed during packaging/);
   assert(!existsSync(output));

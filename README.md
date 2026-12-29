@@ -307,7 +307,16 @@ Oxlint keep the base preset.
 Declare the npm package and release preset in the `stable` track of
 `wax.json`. Have the workflow owner review its repository ID, package,
 caller and signer in [the npm grants](release/npm-authority.json).
-Pin the policy digest in the workflow. Retain `binding.json`, `notes.md`
+For this organization, pin the policy digest in [npm-policy.ts](release/npm-policy.ts).
+For another organization, commit the same grant format to `release/npm-authority.json`
+on `main` in its public `.github` repository. Restrict edits there to release owners.
+Use the package repository's numeric ID, caller filename and the signer
+`uinaf/.github/.github/workflows/publish-npm.yml`. Pin the reusable workflow by
+full commit SHA in the caller. The package job records the SHA-256 of the owner's
+file before checking out project code. Each later job reads the file independently
+and stops if the digest changed. Finish active releases before editing grants.
+
+Retain `binding.json`, `notes.md`
 and `package.tgz` together from the original run. Each writer checks
 the original binding against the source commit and the pinned policy.
 
@@ -319,6 +328,9 @@ file, the `release` environment and direct publication.
 The package builds with `prepublishOnly` or `prepack`. Export the root or
 provide CLI commands through `bin`. The install trial imports JavaScript and
 JSON, reads CSS and checks each installed command's target and syntax.
+For extra consumer checks, define a `test:archive` package script. It receives
+the absolute tarball path in the read-only build job. If it fails or changes
+the archive, publication stops.
 For a package with `bin`, provide `.github/test-installed.mjs` in the caller.
 Its default export runs only in the read-only packaging job. It receives the
 temporary consumer directory, a helper for running installed commands and

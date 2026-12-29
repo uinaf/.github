@@ -114,6 +114,9 @@ async function pack() {
       assert.equal(typeof check, "function");
     }
     await smoke(consumer, name, manifest.exports, manifest.bin, VERSION, check);
+    if (typeof manifest.scripts["test:archive"] === "string") {
+      pnpm("run", "test:archive", archive);
+    }
     assert.equal(digest(archive), hash, "The installation trial changed the archive");
     const notesHash = createHash("sha256").update(readFileSync("notes.md")).digest("hex");
     assert.equal(`sha256:${notesHash}`, NOTES_DIGEST, "Release notes changed during packaging");
