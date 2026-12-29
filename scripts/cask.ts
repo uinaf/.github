@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { comparePlans, install } from "./wax.ts";
 import { backoffSeconds } from "../release/evidence.ts";
+import { readOwner, trackPolicy } from "../release/track-policy.ts";
 
 const repo = "uinaf/slopwake";
 const tap = "homebrew-tap";
@@ -93,6 +94,10 @@ function tapGit(root: string) {
 
 type Route = { repo: string; repositoryId: number; target: string; path: string; event: string; workflow: string };
 function formulaRoutes() {
+  if (process.env.EXPECTED_POLICY && process.env.GITHUB_REPOSITORY_OWNER !== "uinaf" && process.env.GITHUB_EVENT_NAME === "push") {
+    const { bytes } = trackPolicy(process.env, readOwner);
+    return (JSON.parse(bytes.toString()).grants as (Route & { operation: string })[]).filter(g => g.operation === "formula");
+  }
   const { grants } = JSON.parse(readFileSync(new URL("../release/authority.json", import.meta.url), "utf8"));
   const reviews = JSON.parse(readFileSync(new URL("../release/formula-reviews.json", import.meta.url), "utf8"));
   const routes: Route[] = grants.filter((g: { operation: string }) => g.operation === "formula");

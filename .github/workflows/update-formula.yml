@@ -3,6 +3,8 @@ name: Update CLI formula
 on:
   workflow_call:
     inputs:
+      policy:
+        type: string
       version:
         required: true
         type: string
@@ -22,6 +24,7 @@ jobs:
       attestations: read
     uses: $/.github/workflows/audit-formula.yml
     with:
+      policy: ${{ inputs.policy }}
       version: ${{ inputs.version }}
       notes-id: ${{ inputs.notes-id }}
       binding: ${{ inputs.binding }}
@@ -29,7 +32,9 @@ jobs:
   write:
     if: >-
       needs.prepare.outputs.writer == 'app' &&
-      (((github.repository == 'uinaf/recall' || github.repository == 'uinaf/git-ship') &&
+      ((github.repository_owner != 'uinaf' && needs.prepare.outputs.target-id != '' &&
+        needs.prepare.outputs.destination == format('{0}/homebrew-tap', github.repository_owner)) ||
+       ((github.repository == 'uinaf/recall' || github.repository == 'uinaf/git-ship') &&
         needs.prepare.outputs.destination == 'uinaf/homebrew-tap') ||
        (github.repository == 'uinaf/wax-canary' &&
         needs.prepare.outputs.destination == 'uinaf/homebrew-wax-canary'))
@@ -42,6 +47,7 @@ jobs:
       id-token: write
     env:
       TAP_REPOSITORY: ${{ needs.prepare.outputs.destination }}
+      TAP_ID: ${{ needs.prepare.outputs.target-id }}
       POLICY: sha256:ab41beefb6baf788ef842639b0b6b229db4578c4a5628bd529c2137929a86e04
       BINDING: ${{ inputs.binding }}
       VERSION: ${{ inputs.version }}
@@ -58,7 +64,7 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           persist-credentials: false
-      - uses: uinaf/wax/setup/pinned@e2450205522cc34f122ec5801dbeea797e1fe710 # Wax 1.0.1
+      - uses: uinaf/wax/setup/pinned@9044b21e5d1c797048014240870530864a784c76 # Wax 1.2.0
       - if: github.event_name == 'push'
         run: test "$NOTES_ID" -gt 0
         env:
@@ -75,6 +81,10 @@ jobs:
           ref: main
           path: homebrew-tap
           persist-credentials: false
+      - run: node release/track-policy.ts
+        env:
+          EXPECTED_POLICY: ${{ inputs.policy }}
+          GH_TOKEN: ${{ github.token }}
       - id: stage
         run: node scripts/wax.ts formula stage
         env:
@@ -86,15 +96,16 @@ jobs:
         if: steps.stage.outputs.state == 'changed'
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
-          client-id: ${{ vars.UINAF_HOMEBREW_CLIENT_ID }}
+          client-id: ${{ github.repository_owner == 'uinaf' && vars.UINAF_HOMEBREW_CLIENT_ID || vars.HOMEBREW_CLIENT_ID }}
           private-key: '' # v3.5.0 uses OIDC when empty
-          owner: uinaf
+          owner: ${{ github.repository_owner }}
           repositories: ${{ needs.prepare.outputs.destination == 'uinaf/homebrew-wax-canary' && 'homebrew-wax-canary' || 'homebrew-tap' }}
           permission-contents: write
       - id: candidate
         if: steps.stage.outputs.state == 'changed'
         run: bash scripts/tap.sh create
         env:
+          TAP_APP: ${{ steps.token.outputs.app-slug }}
           GH_TOKEN: ${{ steps.token.outputs.token }}
           BASE: ${{ steps.stage.outputs.base }}
       - id: commit
@@ -109,6 +120,7 @@ jobs:
       - if: steps.stage.outputs.state == 'changed'
         run: bash scripts/tap.sh promote
         env:
+          TAP_APP: ${{ steps.token.outputs.app-slug }}
           GH_TOKEN: ${{ steps.token.outputs.token }}
           READ_TOKEN: ${{ github.token }}
           BASE: ${{ steps.stage.outputs.base }}
@@ -124,6 +136,7 @@ jobs:
       - if: always() && steps.candidate.outcome == 'success'
         run: bash scripts/tap.sh cleanup
         env:
+          TAP_APP: ${{ steps.token.outputs.app-slug }}
           GH_TOKEN: ${{ steps.token.outputs.token }}
           BASE: ${{ steps.stage.outputs.base }}
           TAP_OID: ${{ steps.commit.outputs.pushed-oid }}
@@ -150,6 +163,8 @@ jobs:
       - run: brew tap "$TAP"
       - run: node "$RUNNER_TEMP/formula-tools/scripts/cask.ts" smoke-formula
         env:
+          EXPECTED_POLICY: ${{ inputs.policy }}
+          GH_TOKEN: ${{ github.token }}
           BASE: ${{ needs.write.outputs.oid }}
           PROPOSAL: ${{ needs.prepare.outputs.proposal }}
       - run: brew trust --formula "$TAP/$TOOL"

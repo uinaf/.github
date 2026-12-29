@@ -29,7 +29,7 @@ case "$*" in
   *"/commits/$TAP_OID")
     tree=$(cat tap-tree)
     if [[ $fault == tree ]]; then tree=other; fi
-    echo "{\"commit\":{\"verification\":{\"verified\":true},\"tree\":{\"sha\":\"$tree\"}},\"author\":{\"login\":\"uinaf-homebrew[bot]\"},\"parents\":[{\"sha\":\"$BASE\"}],\"files\":[{}]}" ;;
+    echo "{\"commit\":{\"verification\":{\"verified\":true},\"tree\":{\"sha\":\"$tree\"}},\"author\":{\"login\":\"${AUTHOR:-uinaf-homebrew}[bot]\"},\"parents\":[{\"sha\":\"$BASE\"}],\"files\":[{}]}" ;;
   *"/actions/workflows/verify.yml/runs?"*)
     [[ $GH_TOKEN == reader ]]
     echo request >> requests
@@ -89,5 +89,17 @@ bash "$script" create
 if EXPECTED_ID=1162945096 fault=none bash "$script" promote; then exit 1; fi
 [[ ! -e promoted ]]
 fault=none bash "$script" promote
+fault=none bash "$script" cleanup
+[[ -e created && -e promoted && -e deleted ]]
+
+rm -f promoted deleted created
+export GITHUB_REPOSITORY_OWNER=orchard TAP_REPOSITORY=orchard/homebrew-tap
+export TAP_APP=press-homebrew TAP_ID=123 EXPECTED_ID=123
+if TAP_REPOSITORY=peer/homebrew-tap bash "$script" create; then exit 1; fi
+[[ ! -e created ]]
+bash "$script" create
+if fault=none bash "$script" promote; then exit 1; fi
+[[ ! -e promoted ]]
+AUTHOR=press-homebrew fault=none bash "$script" promote
 fault=none bash "$script" cleanup
 [[ -e created && -e promoted && -e deleted ]]

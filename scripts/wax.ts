@@ -6,10 +6,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const repo = "uinaf/wax";
-const version = "0.33.2";
-const commit = "cb7dd5b079652698a8c3c550d736f58f84478e38";
+const version = "1.2.0";
+const commit = "6359d33b1f0cac8ac56e186c53dd626c9856a212";
 const archive = `wax-${version}-linux-x64.tar.gz`;
-const digest = "4fa47cfe52ad0dd72542998e6d15d38be7ffe9968fd086bf135c823112f7c114";
+const digest = "b210655a79629907d9149e1825cce89ced6c49d22daf8d6e2caa01d15ae195fe";
 const reviewPolicy = "sha256:8c2553360ad27fe3036e54ff67e1184a173cd4ad5e6bc78fac9e3e0f6934246d";
 
 export function formulaReviewArgs(mode: string, event: string | undefined) {
@@ -134,7 +134,7 @@ if (import.meta.main && process.argv[2] === "install-preview") {
         const { POLICY, BINDING } = process.env;
         assert(POLICY && BINDING);
         for (const file of ["notes.md", "binding.json"]) copyFileSync(join("payload", file), file);
-        copyFileSync("release/authority.json", "authority.json");
+        if (process.argv[2] === "cask") copyFileSync("release/authority.json", "authority.json");
         execFileSync("wax", [process.argv[2], process.argv[3], POLICY, BINDING], { stdio: "inherit", timeout: 480_000 });
       } else if (process.argv[3] === "reject-peer") {
         const remote = execFileSync("git", ["-C", "homebrew-tap", "remote", "get-url", "origin"], { encoding: "utf8" }).trim();

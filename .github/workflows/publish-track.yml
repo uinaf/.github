@@ -3,6 +3,8 @@ name: Publish a Wax track
 on:
   workflow_call:
     inputs:
+      policy:
+        type: string
       notes-id:
         type: string
         required: true
@@ -12,6 +14,9 @@ on:
       artifact-id:
         type: string
     outputs:
+      inspected-binding:
+        description: Original binding after successful inspection of the prepared plan
+        value: ${{ jobs.inspect.outputs.binding }}
       state:
         value: ${{ jobs.publish.outputs.state }}
 
@@ -45,7 +50,7 @@ jobs:
           sparse-checkout: release
           persist-credentials: false
       - &wax
-        uses: uinaf/wax/setup/pinned@e2450205522cc34f122ec5801dbeea797e1fe710 # Wax 1.0.1
+        uses: uinaf/wax/setup/pinned@9044b21e5d1c797048014240870530864a784c76 # Wax 1.2.0
       - name: Check the original plan artifact ID
         run: test "$NOTES_ID" -gt 0
         env:
@@ -66,7 +71,10 @@ jobs:
           path: payload/input
           merge-multiple: true
       - &authority
-        run: cp tools/release/authority.json payload/authority.json
+        run: node tools/release/track-policy.ts payload/authority.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_POLICY: ${{ inputs.policy }}
       - id: prepare
         working-directory: payload
         run: wax prepare-track "$POLICY" "$BINDING"
@@ -81,6 +89,7 @@ jobs:
             payload/notes.md
             payload/binding.json
             payload/input/
+            payload/authority.json
           if-no-files-found: error
 
   publish:
@@ -115,6 +124,8 @@ jobs:
   inspect:
     needs: [prepare, publish]
     if: needs.publish.outputs.state == 'complete'
+    outputs:
+      binding: ${{ steps.checked.outputs.binding }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -129,3 +140,5 @@ jobs:
       - run: wax inspect-track "$POLICY" "$BINDING" "$PLAN"
         working-directory: payload
         env: *verified
+      - id: checked
+        run: echo "binding=$BINDING" >> "$GITHUB_OUTPUT"

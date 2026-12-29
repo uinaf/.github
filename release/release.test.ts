@@ -12,6 +12,8 @@ import test, { type TestContext } from "node:test";
 import { gitEnv, plan as sharedPlan } from "./planner.fixture.ts";
 import { digest, packageTarget, target, verifyArchive } from "./archive.ts";
 import { npmPolicy } from "./npm-policy.ts";
+import { trackPolicy } from "./track-policy.ts";
+import { delivery } from "./delivery.ts";
 
 const wax = process.env.WAX_PREVIEW;
 const planner = process.env.WAX_PLANNER;
@@ -154,8 +156,43 @@ function npmPin(text: string) {
   return `sha256:${createHash("sha256").update(text).digest("hex")}`;
 }
 
+test("registry delivery checks the signed tested tarball against the original plan", (t) => {
+  const cwd = payload(t, name);
+  const sha = "a".repeat(40);
+  const notes = npmPin(readFileSync(join(cwd, "payload/notes.md"), "utf8"));
+  const binding = JSON.stringify({ repo, sha, tag: "v2.0.0", track: "stable", notes });
+  mkdirSync(join(cwd, "plan"));
+  mkdirSync(join(cwd, "tested"));
+  copyFileSync(join(cwd, "payload/package.tgz"), join(cwd, "tested/package.tgz"));
+  copyFileSync(join(cwd, "payload/notes.md"), join(cwd, "plan/notes.md"));
+  writeFileSync(join(cwd, "plan/binding.json"), binding);
+  writeFileSync(join(cwd, "authority.json"), JSON.stringify({
+    grants: [{ repo, operation: "npm", package: name, workflow: "ci.yml" }],
+  }));
+  const env = {
+    GITHUB_REPOSITORY: repo, GITHUB_SHA: sha, VERSION: "2.0.0", PREVIOUS: "v1.0.0",
+    BINDING: npmPin(binding), NOTES_DIGEST: notes, DIGEST: digest(join(cwd, "tested/package.tgz")),
+  };
+  const before = process.cwd();
+  process.chdir(cwd);
+  try {
+    const verify = (source: string, commit: string, workflow: string) =>
+      assert.deepEqual([source, commit, workflow], [repo, sha, "ci.yml"]);
+    for (const change of [{ GITHUB_SHA: "b".repeat(40) }, { BINDING: notes }, { NOTES_DIGEST: env.BINDING },
+      { DIGEST: "0".repeat(128) }, { VERSION: "2.0.1" }, { PREVIOUS: "v1.0.0\nextra=x" }]) {
+      assert.throws(() => delivery({ ...env, ...change }, verify));
+    }
+    assert.throws(() => delivery(env, () => assert.fail("unsigned")), /unsigned/);
+    assert(!existsSync("package.tgz"));
+    assert.match(delivery(env, verify), /^version=2\.0\.0\nprevious=v1\.0\.0\n/);
+    assert.equal(digest("package.tgz"), env.DIGEST);
+  } finally {
+    process.chdir(before);
+  }
+});
+
 function finalize(t: TestContext, scenario: string, repository = repo, packageName = name, operation = "github",
-  attempt = "1", reserved = "1", cwd = payload(t, packageName)) {
+  attempt = "1", reserved = "1", cwd = payload(t, packageName), archives = false) {
   writeFileSync(join(cwd, "events"), "");
   const workspace = repository === "uinaf/react-json-logic";
   const policy = JSON.parse(readFileSync(new URL("./npm-authority.json", import.meta.url), "utf8"));
@@ -164,11 +201,15 @@ function finalize(t: TestContext, scenario: string, repository = repo, packageNa
     signer: "uinaf/.github/.github/workflows/publish-npm.yml", operation: "npm", package: name,
     destination: "", target: "", targetId: 0, path: "",
   });
+  if (archives) policy.grants.push({
+    ...policy.grants.at(-1), operation: "publish", package: "", signer: `${repo}/.github/workflows/release.yml`,
+  });
   const authority = JSON.stringify(policy);
   const config = JSON.stringify({ version: 1, tracks: [{
     name: "stable", prefix: "v", preset: "angular", patch: [], preOne: false, latest: true,
     title: "{tag}", notes: "commits", manifest: "", assets: [], destination: "",
     package: workspace ? "react-json-logic" : name,
+    ...(archives && { manifest: "{archive}.sha256", assets: ["tool-{version}.zip"] }),
     ...(workspace && { packageDirectory: "packages/react-json-logic" }),
   }] });
   const notes = npmPin("## Changes\n\nReleased ✓\n");
@@ -183,6 +224,7 @@ function finalize(t: TestContext, scenario: string, repository = repo, packageNa
     PATH: process.env.PATH,
     HOME: cwd,
     SCENARIO: scenario,
+    ARCHIVES: archives ? "yes" : "",
     OPERATION: operation,
     GITHUB_ACTIONS: "true",
     GITHUB_WORKFLOW_REF: `${repository}/.github/workflows/${workspace ? "ci" : "release"}.yml@refs/heads/main`,
@@ -210,6 +252,38 @@ function finalize(t: TestContext, scenario: string, repository = repo, packageNa
 const npmWax = process.env.WAX_NPM;
 const npmTest = { skip: !npmWax && !previewEnabled && "Set WAX_NPM or WAX_PREVIEW" };
 
+test("external tracks bind each delivery to the caller, policy, tap and formula", () => {
+  const repo = "example/mill";
+  const signer = `${repo}/.github/workflows/ci.yml`;
+  const env = { GITHUB_REPOSITORY: repo, GITHUB_REPOSITORY_ID: "42", GITHUB_WORKFLOW_REF: `${signer}@refs/heads/main` };
+  const publish = { repo, repositoryId: 42, track: "stable", workflow: "ci.yml", event: "push", operation: "publish", signer };
+  const npm = { ...publish, operation: "npm", package: "@example/mill", signer: "uinaf/.github/.github/workflows/publish-npm.yml" };
+  const formula = { ...publish, operation: "formula", target: "example/homebrew-tap", targetId: 24, path: "Formula/mill.rb" };
+  const read = (...grants: object[]) => (path: string) => {
+    assert.equal(path, "repos/example/.github/contents/release/authority.json?ref=main");
+    return Buffer.from(JSON.stringify({ version: 1, grants }));
+  };
+  const result = trackPolicy(env, read(publish, npm, formula));
+  assert.equal(result.targetId, "24");
+  const writer = { ...env, EXPECTED_POLICY: result.pin };
+  assert.deepEqual(npmPolicy({ ...writer, TRACK_POLICY: result.pin }, read(publish, npm, formula)), result);
+  assert.deepEqual(trackPolicy(writer, read({ ...publish, repo: "example/other" }, publish, npm, formula)), result);
+  assert.throws(() => trackPolicy(writer, read(publish, npm)));
+  assert.throws(() => trackPolicy({ ...env, EXPECTED_POLICY: "" }, read(publish)));
+  assert.throws(() => trackPolicy(env, read(publish, publish)));
+  assert.throws(() => trackPolicy({ ...env, GITHUB_REPOSITORY: "example/.github" }, read(publish)));
+  for (const change of [{ repositoryId: 43 }, { signer: "other" }, { target: "peer/homebrew-tap" }, { path: "Formula/peer.rb" }]) {
+    assert.throws(() => trackPolicy(env, read(publish, { ...formula, ...change })));
+  }
+  const live = formulaPolicy(...(["update", "review"] as const).map(name =>
+    readFileSync(join(import.meta.dirname, `../.github/workflows/${name}-formula.yml`), "utf8")) as [string, string]);
+  const caller = { repository: repo, repository_id: "42", event_name: "push", ref: "refs/heads/main", workflow_ref: env.GITHUB_WORKFLOW_REF };
+  const route = { destination: formula.target, tap: "example/tap", writer: "app", "target-id": "24" };
+  assert.equal(live(caller, route)?.writer, formula.target);
+  assert.equal(live(caller, { ...route, destination: "uinaf/homebrew-tap" }), null);
+  assert.equal(live({ ...caller, event_name: "pull_request" }, route), null);
+});
+
 test("planning and publication use the same independently pinned owner grants", () => {
   const pin = `sha256:${createHash("sha256").update(readFileSync(join(import.meta.dirname, "authority.json"))).digest("hex")}`;
   type Step = { uses?: string; run?: string; env?: Record<string, string> };
@@ -218,12 +292,13 @@ test("planning and publication use the same independently pinned owner grants", 
     return (load(source) as { jobs: Record<string, { steps: Step[]; env: Record<string, string> }> }).jobs;
   }
   const steps = jobs("plan-track").plan.steps;
-  const copy = steps.findIndex(step => step.run === "cp tools/release/authority.json authority.json");
+  const copy = steps.findIndex(step => step.run === "node tools/release/track-policy.ts");
   const plan = steps.findIndex(step => step.run === 'wax plan-track stable project "$POLICY"');
   const setup = steps.findIndex(step => step.uses?.startsWith("uinaf/wax/setup/pinned@"));
   assert(setup >= 0 && setup < copy && copy < plan);
   assert(!steps.some(s => s.uses?.startsWith("actions/setup-node@") || s.run?.includes("install-preview")));
-  assert.equal(steps[plan].env?.POLICY, pin);
+  assert.equal(steps[copy].env?.POLICY, pin);
+  assert.equal(steps[plan].env?.POLICY, "${{ steps.authority.outputs.pin }}");
   const publisher = jobs("publish-track");
   for (const job of [publisher.prepare, jobs("verify").verify]) {
     assert(job.steps.some(step => step.uses === steps[setup].uses));
@@ -241,7 +316,7 @@ test("each publication job installs the same pinned Wax before reading payloads"
     const { steps } = jobs[job];
     const install = steps.findIndex(s => s.uses === pin);
     const payload = steps.findIndex(s => s.with?.path === "payload");
-    const authority = steps.findIndex(s => s.run === "cp tools/release/authority.json payload/authority.json");
+    const authority = steps.findIndex(s => s.run === "node tools/release/track-policy.ts payload/authority.json");
     const args = job === "prepare" ? "" : ' "$PLAN"';
     const command = steps.findIndex(s => s.run === `wax ${job}-track "$POLICY" "$BINDING"${args}`);
     assert(install >= 0 && install < payload && payload < authority && authority < command, job);
@@ -315,8 +390,9 @@ function formulaPolicy(source: string, reviewSource: string) {
   const workflow = load(source);
   const inputs = field(field(field(workflow, "on"), "workflow_call"), "inputs");
   assert(inputs && typeof inputs === "object");
-  assert.deepEqual(Object.keys(inputs), ["version", "notes-id", "binding"]);
-  for (const key of Object.keys(inputs)) assert.equal(field(field(inputs, key), "required"), true);
+  assert.deepEqual(Object.keys(inputs), ["policy", "version", "notes-id", "binding"]);
+  assert.deepEqual(field(inputs, "policy"), { type: "string" });
+  for (const key of ["version", "notes-id", "binding"]) assert.equal(field(field(inputs, key), "required"), true);
   const jobs = field(workflow, "jobs");
   const auditJobs = field(load(readFileSync(join(import.meta.dirname, "../.github/workflows/audit-formula.yml"), "utf8")), "jobs");
   const prepare = field(auditJobs, "prepare");
@@ -330,6 +406,9 @@ function formulaPolicy(source: string, reviewSource: string) {
     const steps = field(job, "steps");
     assert(Array.isArray(steps));
     const notes = steps.findIndex(step => step.uses?.startsWith("actions/download-artifact@"));
+    const authority = steps.findIndex(step => step.run === "node release/track-policy.ts");
+    assert(authority > notes && authority < steps.findIndex(step => step.run?.startsWith("node scripts/wax.ts formula")));
+    assert.equal(steps[authority].env.EXPECTED_POLICY, "${{ inputs.policy }}");
     assert(notes > 0 && notes < steps.findIndex(step => step.run?.startsWith("node scripts/wax.ts formula")));
     assert.equal(steps[notes].if, "github.event_name == 'push'");
     assert.deepEqual(steps[notes].with, { "artifact-ids": "${{ inputs.notes-id }}", path: "payload", "merge-multiple": true });
@@ -364,13 +443,14 @@ function formulaPolicy(source: string, reviewSource: string) {
   const peer = repository(field(reviewJobs, "isolation"), "actions/checkout@");
   return (github: Record<string, string>, route: Record<string, string>) => {
     const context: data.Dictionary = JSON.parse(JSON.stringify({
-      github, steps: { route: { outputs: route } },
+      github: { repository_owner: github.repository.split("/")[0], ...github },
+      inputs: { policy: route["target-id"] ? "sha256:fixture" : "" }, steps: { route: { outputs: route } },
       needs: { prepare: { outputs: route }, audit: { outputs: { destination: route.destination, proposal: "bytes" } } },
     }), data.reviver);
     function evaluate(expression: unknown) {
       assert(typeof expression === "string");
       const tokens = new Lexer(expression.replace(/^\$\{\{|\}\}$/g, "")).lex().tokens;
-      return new Evaluator(new Parser(tokens, ["github", "steps", "needs"], []).parse(), context).evaluate().coerceString();
+      return new Evaluator(new Parser(tokens, ["github", "steps", "needs", "inputs"], []).parse(), context).evaluate().coerceString();
     }
     if (evaluate(field(prepare, "if")) !== "true") return null;
     const destination = evaluate(checkout);
@@ -386,7 +466,7 @@ function formulaPolicy(source: string, reviewSource: string) {
     if (evaluate(field(write, "if")) !== "true") return null;
     assert.equal(evaluate(stage), destination);
     assert.equal(evaluate(field(field(write, "env"), "TAP_REPOSITORY")), destination);
-    assert.equal(`${token.with.owner}/${evaluate(token.with.repositories)}`, destination);
+    assert.equal(`${evaluate(token.with.owner)}/${evaluate(token.with.repositories)}`, destination);
     return { destination, tap, writer: evaluate(push) };
   };
 }
@@ -535,7 +615,9 @@ test("only release writers exchange OIDC for a tap-scoped token after staging", 
       assert.equal(step.if, "steps.stage.outputs.state == 'changed'");
     assert.match(token.uses, /^actions\/create-github-app-token@[a-f0-9]{40}$/);
     assert.deepEqual(token.with, {
-      "client-id": "${{ vars.UINAF_HOMEBREW_CLIENT_ID }}", "private-key": "", owner: "uinaf",
+      "client-id": kind === "cask" ? "${{ vars.UINAF_HOMEBREW_CLIENT_ID }}"
+        : "${{ github.repository_owner == 'uinaf' && vars.UINAF_HOMEBREW_CLIENT_ID || vars.HOMEBREW_CLIENT_ID }}",
+      "private-key": "", owner: kind === "cask" ? "uinaf" : "${{ github.repository_owner }}",
       repositories: kind === "cask" ? "homebrew-tap"
         : "${{ needs.prepare.outputs.destination == 'uinaf/homebrew-wax-canary' && 'homebrew-wax-canary' || 'homebrew-tap' }}",
       "permission-contents": "write",
@@ -715,6 +797,35 @@ if (path === "repos/" + repo + "/contents/wax.json?ref=" + process.env.GITHUB_SH
 } else if (path === "repos/" + repo) {
   assert.deepEqual(args, [...get, path]);
   console.log(JSON.stringify({ full_name: repo, id: Number(process.env.GITHUB_REPOSITORY_ID) }));
+} else if (process.env.ARCHIVES && args[0] !== "attestation") {
+  const sha = process.env.GITHUB_SHA;
+  const tag = "v2.0.0";
+  const base = "repos/" + repo;
+  const scenario = process.env.SCENARIO;
+  const assets = ["tool-2.0.0.zip", "tool-2.0.0.zip.sha256"].map((name, i) => ({
+    name, id: i + 1, digest: "sha256:" + String(i + 1).repeat(64), state: "uploaded",
+  }));
+  const release = { id: 42, tag_name: tag, target_commitish: sha, name: tag, assets,
+    draft: false, prerelease: false, immutable: scenario !== "mutable",
+    author: { login: "github-actions[bot]" }, body: readFileSync("payload/notes.md", "utf8") };
+  const subject = assets.map(a => ({ name: a.name, digest: { sha256: a.digest.slice(7) } }));
+  if (scenario === "missing-subject") subject.pop();
+  const responses = new Map([
+    [base + "/git/ref/tags/" + tag, {object: {sha}}],
+    [base + "/commits/tags/" + tag, {sha}],
+    [base + "/releases?per_page=100", [[release]]],
+    [base + "/releases/latest", release], [base + "/releases/42", release],
+  ]);
+  if (args[0] === "release") {
+    assert.deepEqual(args, ["release", "verify", tag, "-R", "github.com/" + repo, "--format", "json"]);
+    console.log(JSON.stringify({verificationResult: {statement: {subject: [
+      {uri: "pkg:github/" + repo + "@" + tag, digest: {sha1: sha}}, ...subject,
+    ]}}}));
+  } else {
+    assert.deepEqual(args.slice(0, get.length), get);
+    assert(responses.has(path), path);
+    console.log(JSON.stringify(responses.get(path)));
+  }
 } else if (path === "repos/" + repo + "/releases/latest") {
   const release = JSON.parse(execFileSync(join(import.meta.dirname, "fixture/gh"), args, { encoding: "utf8" }));
   console.log(JSON.stringify({ ...release, name: release.tag_name }));
@@ -829,6 +940,30 @@ test("a lost npm reply never authorizes a second publish while the registry is s
     assert(retry.events.every(e => e.startsWith("wait")));
     assert.equal(retry.events.at(-1), "wait 180000");
   }
+});
+
+test("archive delivery checks the signed release and never repeats an uncertain npm write", npmTest, (t) => {
+  const cwd = payload(t, name);
+  const run = (scenario: string, attempt = "1", operation = "npm") =>
+    finalize(t, scenario, repo, name, operation, attempt, "", cwd, true);
+  for (const scenario of ["mutable", "missing-subject"]) {
+    const rejected = run(scenario);
+    assert.equal(JSON.parse(rejected.stdout).state, "conflict");
+    assert.deepEqual(rejected.events, []);
+  }
+  for (const operation of ["tag", "github"]) {
+    assert.equal(JSON.parse(run("complete", "1", operation).stdout).state, "conflict");
+  }
+  for (const skipped of ["skipped-call", "skipped-step"]) {
+    assert.deepEqual(run(skipped, "2").events, ["publish"]);
+  }
+  const lost = run("lost");
+  assert.match(lost.stderr, /Lost npm reply/);
+  assert.deepEqual(lost.events, ["publish"]);
+  const retry = run("expired", "2");
+  assert.equal(JSON.parse(retry.stdout).state, "reconcile");
+  assert(!retry.events.includes("publish"));
+  assert.equal(JSON.parse(run("complete", "2").stdout).state, "complete");
 });
 
 test("a retry needs a same-run reservation and explicitly skipped npm writers", npmTest, (t) => {

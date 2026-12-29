@@ -1,10 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+app=uinaf-homebrew
 case "$TAP_REPOSITORY" in
   uinaf/homebrew-tap) tap_id=1162945096 ;;
   uinaf/homebrew-wax-canary) tap_id=1514157212 ;;
-  *) exit 1 ;;
+  *)
+    [[ ${GITHUB_REPOSITORY_OWNER:-} =~ ^[a-zA-Z0-9-]+$ && ${GITHUB_REPOSITORY_OWNER:-} != uinaf ]] || exit 1
+    [[ "$TAP_REPOSITORY" == "$GITHUB_REPOSITORY_OWNER/homebrew-tap" && ${TAP_ID:-} =~ ^[1-9][0-9]*$ ]] || exit 1
+    [[ ${TAP_APP:-} =~ ^[a-z0-9-]+$ ]] || exit 1
+    app=$TAP_APP
+    tap_id=$TAP_ID ;;
 esac
 repo="repos/$TAP_REPOSITORY"
 branch="homebrew-candidate/$GITHUB_REPOSITORY_ID-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
@@ -33,8 +39,8 @@ if [[ $1 == cleanup ]]; then
   exit 0
 fi
 [[ $1 == promote && $TAP_OID =~ ^[a-f0-9]{40}$ ]]
-gh api "$repo/commits/$TAP_OID" | jq -e --arg base "$BASE" --arg tree "$(<"$RUNNER_TEMP/tap-tree")" '
-  .commit.verification.verified and .author.login == "uinaf-homebrew[bot]" and
+gh api "$repo/commits/$TAP_OID" | jq -e --arg base "$BASE" --arg tree "$(<"$RUNNER_TEMP/tap-tree")" --arg bot "${app}[bot]" '
+  .commit.verification.verified and .author.login == $bot and
   [.parents[].sha] == [$base] and .commit.tree.sha == $tree and (.files | length == 1)
 ' >/dev/null
 

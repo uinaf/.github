@@ -2,10 +2,18 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { trackPolicy } from "./track-policy.ts";
 
 const bundled = "sha256:93807e4d2659c2027323718c26843fe676cde56441459b8160aa6f08389d2fcd";
 
 export function npmPolicy(env: NodeJS.ProcessEnv, readOwner: (path: string) => Buffer) {
+  if (env.TRACK_POLICY) {
+    const result = trackPolicy({ ...env, EXPECTED_POLICY: env.TRACK_POLICY }, readOwner);
+    if (env.EXPECTED_POLICY) assert.equal(result.pin, env.EXPECTED_POLICY);
+    const { grants } = JSON.parse(result.bytes.toString());
+    assert(grants.some((g: { operation: string }) => g.operation === "npm"));
+    return result;
+  }
   const { GITHUB_REPOSITORY: repo, GITHUB_REPOSITORY_ID: id, GITHUB_WORKFLOW_REF: caller } = env;
   assert(repo && /^[\w-]+\/[\w.-]+$/.test(repo));
   assert(id && /^[1-9]\d*$/.test(id));
