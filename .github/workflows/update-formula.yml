@@ -38,7 +38,7 @@ jobs:
       attestations: read
       id-token: write
     env:
-      POLICY: sha256:9aaae2122caf2c6da49c3f288a00b2093aa299e58c2c6e8d5f940fde36f23697
+      POLICY: sha256:4872dfea12a87dc48ed1311163bcc18c12e45e98bcccbb6fce6d3a207f337783
       BINDING: ${{ inputs.binding }}
       VERSION: ${{ inputs.version }}
     environment:

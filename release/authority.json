@@ -2,6 +2,20 @@
   "version": 1,
   "grants": [
     {
+      "repo": "altaywtf/endelito",
+      "repositoryId": 1247437491,
+      "track": "stable",
+      "workflow": "release.yml",
+      "event": "push",
+      "signer": "altaywtf/endelito/.github/workflows/release.yml",
+      "operation": "publish",
+      "package": "",
+      "destination": "",
+      "target": "",
+      "targetId": 0,
+      "path": ""
+    },
+    {
       "repo": "uinaf/git-ship",
       "repositoryId": 1504674175,
       "track": "stable",
