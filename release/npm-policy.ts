@@ -11,13 +11,10 @@ export function npmPolicy(env: NodeJS.ProcessEnv, readOwner: (path: string) => B
   assert(id && /^[1-9]\d*$/.test(id));
   const owner = repo.split("/")[0];
   const local = owner.toLowerCase() === "uinaf";
-  assert(local || !repo.endsWith("/.github"), "The package cannot own its own policy");
-  const bytes = local ? readFileSync(new URL("./npm-authority.json", import.meta.url))
+  assert(!repo.toLowerCase().endsWith("/.github"), "The package cannot own its own policy");
+  const source = local ? readFileSync(new URL("./npm-authority.json", import.meta.url))
     : readOwner(`repos/${owner}/.github/contents/release/npm-authority.json?ref=main`);
-  const pin = `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
-  if (local) assert.equal(pin, bundled);
-  if (env.EXPECTED_POLICY !== undefined) assert.equal(pin, env.EXPECTED_POLICY, "npm policy changed");
-  const policy = JSON.parse(bytes.toString("utf8"));
+  const policy = JSON.parse(source.toString("utf8"));
   assert(policy.version === 1 && Array.isArray(policy.grants));
   const matches = policy.grants.filter((g: Record<string, unknown>) =>
     g.repo === repo && g.operation === "npm" && g.track === "stable");
@@ -27,6 +24,11 @@ export function npmPolicy(env: NodeJS.ProcessEnv, readOwner: (path: string) => B
   assert.equal(grant.event, "push");
   assert.equal(caller, `${repo}/.github/workflows/${grant.workflow}@refs/heads/main`);
   assert.equal(grant.signer, "uinaf/.github/.github/workflows/publish-npm.yml");
+  // Unrelated approvals can change while this package waits for npm provenance.
+  const bytes = local ? source : Buffer.from(JSON.stringify({ version: 1, grants: [grant] }));
+  const pin = `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
+  if (local) assert.equal(pin, bundled);
+  if (env.EXPECTED_POLICY !== undefined) assert.equal(pin, env.EXPECTED_POLICY, "npm policy changed");
   return { bytes, pin };
 }
 

@@ -312,9 +312,9 @@ For another organization, commit the same grant format to `release/npm-authority
 on `main` in its public `.github` repository. Restrict edits there to release owners.
 Use the package repository's numeric ID, caller filename and the signer
 `uinaf/.github/.github/workflows/publish-npm.yml`. Pin the reusable workflow by
-full commit SHA in the caller. The package job records the SHA-256 of the owner's
-file before checking out project code. Each later job reads the file independently
-and stops if the digest changed. Finish active releases before editing grants.
+full commit SHA in the caller. The package job records the SHA-256 of the selected
+grant before checking out project code. Each later job reads the file independently
+and stops if that grant changed. Edits to other packages can land during a release.
 
 Retain `binding.json`, `notes.md`
 and `package.tgz` together from the original run. Each writer checks

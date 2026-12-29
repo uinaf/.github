@@ -551,7 +551,12 @@ test("npm grants come from the caller's owner and stay fixed through publication
   assert.equal(result.pin, sha256(bytes));
   const writer = { ...env, EXPECTED_POLICY: result.pin };
   assert.deepEqual(npmPolicy(writer, () => bytes), result);
-  assert.throws(() => npmPolicy(writer, () => Buffer.concat([bytes, Buffer.from("\n")])), /policy changed/);
+  const other = { ...grant, repo: "example/other", repositoryId: 4322, package: "@example/other" };
+  assert.deepEqual(npmPolicy(writer, () => Buffer.from(JSON.stringify({version: 1, grants: [other, grant]}, null, 2))), result);
+  assert.throws(() => npmPolicy(writer, () => Buffer.from(JSON.stringify({
+    version: 1, grants: [{ ...grant, package: "@example/changed" }],
+  }))), /policy changed/);
+  assert.throws(() => npmPolicy({ ...env, GITHUB_REPOSITORY: "example/.GitHub" }, () => bytes), /own its own policy/);
   for (const change of [{ repo: "other/library" }, { repositoryId: 4 }, { workflow: "release.yml" },
     { signer: "other/tools/.github/workflows/publish-npm.yml" }, { event: "pull_request" }]) {
     assert.throws(() => npmPolicy(env, () => Buffer.from(JSON.stringify({ version: 1, grants: [{ ...grant, ...change }] }))));
