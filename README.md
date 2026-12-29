@@ -77,6 +77,9 @@ Wax with [semantic-release](release/planner.fixture.ts). Set `WAX_PREVIEW` to
 the absolute path of the Wax executable. Run `npm ci --prefix release --ignore-scripts`
 and `npm run compare --prefix release`. The comparison requires the executable
 and reports its SHA-256 digest with the generated merge and planned version.
+To compare a different planner, set `WAX_PLANNER` to its absolute path.
+With only `WAX_PLANNER` set, `npm test --prefix release` runs the planner
+comparisons and skips the checks that require `WAX_PREVIEW`.
 
 Serialize release runs in `.github/workflows/release.yml`.
 Build and test without write access. Attest the tested archives in a separate job

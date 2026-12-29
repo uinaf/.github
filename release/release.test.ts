@@ -15,8 +15,10 @@ import { npmPolicy } from "./npm-policy.ts";
 
 const wax = process.env.WAX_PREVIEW;
 const planner = process.env.WAX_PLANNER;
-const differential = process.env.WAX_DIFFERENTIAL === "1" || process.env.GITHUB_ACTIONS === "true" || !!wax;
-const nativeTest = { skip: !differential && "Set WAX_PREVIEW" };
+const previewEnabled = process.env.WAX_DIFFERENTIAL === "1" || process.env.GITHUB_ACTIONS === "true" || !!wax;
+const differential = previewEnabled || !!planner;
+const nativeTest = { skip: !previewEnabled && "Set WAX_PREVIEW" };
+const plannerOnly = { skip: !differential && "Set WAX_PLANNER or WAX_PREVIEW" };
 const headerDate = "2025-01-02";
 let reportedPreview = false;
 
@@ -1144,7 +1146,7 @@ presetTest("both presets handle breaking scopes, trailers, Markdown and Git meta
 });
 
 plannerTest("native planner comparison includes the second parent", async (t) => {
-  if (!differential) return t.skip("Set WAX_PREVIEW");
+  if (plannerOnly.skip) return t.skip(plannerOnly.skip);
   const dir = scratch(t);
   const { git, commit } = history(dir, "example/tool", "cli");
   const base = commit("fix: previous release");
@@ -1163,7 +1165,7 @@ plannerTest("native planner comparison includes the second parent", async (t) =>
   t.diagnostic(`Planned ${result.version}`);
 });
 
-test("native planning refuses missing proof and divergent history", nativeTest, (t) => {
+test("native planning refuses missing proof and divergent history", plannerOnly, (t) => {
   const dir = scratch(t);
   const { git, commit } = history(dir, repo);
   const root = commit("chore: root");
