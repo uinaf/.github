@@ -14,8 +14,11 @@ import { digest, packageTarget, target, verifyArchive } from "./archive.ts";
 import { npmPolicy } from "./npm-policy.ts";
 
 const wax = process.env.WAX_PREVIEW;
-const differential = process.env.WAX_DIFFERENTIAL === "1" || process.env.GITHUB_ACTIONS === "true" || !!wax;
-const nativeTest = { skip: !differential && "Set WAX_PREVIEW" };
+const planner = process.env.WAX_PLANNER;
+const previewEnabled = process.env.WAX_DIFFERENTIAL === "1" || process.env.GITHUB_ACTIONS === "true" || !!wax;
+const differential = previewEnabled || !!planner;
+const nativeTest = { skip: !previewEnabled && "Set WAX_PREVIEW" };
+const plannerOnly = { skip: !differential && "Set WAX_PLANNER or WAX_PREVIEW" };
 const headerDate = "2025-01-02";
 let reportedPreview = false;
 
@@ -97,7 +100,7 @@ function nativePlan(args: Parameters<typeof sharedPlan>, fault = "", wrapper = f
       cwd, env: { ...env, RUNNER_TEMP: cwd, WAX_ARCHIVE: process.env.WAX_ARCHIVE },
     });
   }
-  const binary = wrapper ? join(cwd, "wax-preview") : preview();
+  const binary = wrapper ? join(cwd, "wax-preview") : planner ?? preview();
   const result = spawnSync(binary, command, { cwd, encoding: "utf8", timeout: 10000, env });
   const notes = join(cwd, "notes.md");
   const binding = join(cwd, "binding.json");
@@ -208,17 +211,22 @@ const npmTest = nativeTest;
 
 test("planning and publication use the same independently pinned owner grants", () => {
   const pin = `sha256:${createHash("sha256").update(readFileSync(join(import.meta.dirname, "authority.json"))).digest("hex")}`;
-  type Step = { run?: string; env?: Record<string, string> };
+  type Step = { uses?: string; run?: string; env?: Record<string, string> };
   function jobs(name: string) {
     const source = readFileSync(join(import.meta.dirname, `../.github/workflows/${name}.yml`), "utf8");
     return (load(source) as { jobs: Record<string, { steps: Step[]; env: Record<string, string> }> }).jobs;
   }
   const steps = jobs("plan-track").plan.steps;
   const copy = steps.findIndex(step => step.run === "cp tools/release/authority.json authority.json");
-  const plan = steps.findIndex(step => step.run === '"$RUNNER_TEMP/wax-preview" plan-track stable project "$POLICY"');
-  assert(copy >= 0 && copy < plan);
+  const plan = steps.findIndex(step => step.run === 'wax plan-track stable project "$POLICY"');
+  const setup = steps.findIndex(step => step.uses?.startsWith("uinaf/wax/setup/pinned@"));
+  assert(setup >= 0 && setup < copy && copy < plan);
+  assert(!steps.some(s => s.uses?.startsWith("actions/setup-node@") || s.run?.includes("install-preview")));
   assert.equal(steps[plan].env?.POLICY, pin);
   const publisher = jobs("publish-track");
+  for (const job of [publisher.prepare, jobs("verify").verify]) {
+    assert(job.steps.some(step => step.uses === steps[setup].uses));
+  }
   for (const job of ["prepare", "publish", "inspect"]) assert.equal(publisher[job].env.POLICY, pin);
 });
 
@@ -1138,7 +1146,7 @@ presetTest("both presets handle breaking scopes, trailers, Markdown and Git meta
 });
 
 plannerTest("native planner comparison includes the second parent", async (t) => {
-  if (!differential) return t.skip("Set WAX_PREVIEW");
+  if (plannerOnly.skip) return t.skip(plannerOnly.skip);
   const dir = scratch(t);
   const { git, commit } = history(dir, "example/tool", "cli");
   const base = commit("fix: previous release");
@@ -1157,7 +1165,7 @@ plannerTest("native planner comparison includes the second parent", async (t) =>
   t.diagnostic(`Planned ${result.version}`);
 });
 
-test("native planning refuses missing proof and divergent history", nativeTest, (t) => {
+test("native planning refuses missing proof and divergent history", plannerOnly, (t) => {
   const dir = scratch(t);
   const { git, commit } = history(dir, repo);
   const root = commit("chore: root");

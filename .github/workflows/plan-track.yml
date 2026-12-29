@@ -34,20 +34,12 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           path: tools
-          sparse-checkout: |
-            scripts
-            release
+          sparse-checkout: release
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 26.15.1
-          package-manager-cache: false
-      - run: node tools/scripts/wax.ts install-preview
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - uses: uinaf/wax/setup/pinned@e2450205522cc34f122ec5801dbeea797e1fe710 # Wax 1.0.1
       - run: cp tools/release/authority.json authority.json
       - id: plan
-        run: '"$RUNNER_TEMP/wax-preview" plan-track stable project "$POLICY"'
+        run: wax plan-track stable project "$POLICY"
         env:
           GH_TOKEN: ${{ github.token }}
           POLICY: sha256:ab41beefb6baf788ef842639b0b6b229db4578c4a5628bd529c2137929a86e04
