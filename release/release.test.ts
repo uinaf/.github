@@ -284,6 +284,37 @@ test("external tracks bind each delivery to the caller, policy, tap and formula"
   assert.equal(live({ ...caller, event_name: "pull_request" }, route), null);
 });
 
+test("combined npm jobs pin the bundled grants independently of the caller", (t) => {
+  const source = readFileSync(join(import.meta.dirname, "../.github/workflows/publish-npm.yml"), "utf8");
+  type Step = { run?: string; env?: Record<string, string> };
+  const { jobs } = load(source) as { jobs: Record<string, { steps: Step[] }> };
+  const actual = readFileSync(join(import.meta.dirname, "authority.json"), "utf8");
+  const pin = npmPin(actual);
+  for (const key of ["package", "npm", "inspect"]) {
+    const env = jobs[key].steps.find(step => step.run === "node tools/release/npm-policy.ts")?.env;
+    assert.equal(env?.POLICY, pin, key);
+    assert.equal(env?.TRACK_POLICY, "${{ inputs.track-policy }}");
+  }
+  const cwd = scratch(t);
+  for (const file of ["npm-policy.ts", "track-policy.ts"]) copyFileSync(join(import.meta.dirname, file), join(cwd, file));
+  const policy = JSON.parse(actual);
+  const grant = policy.grants.find((g: {repo: string}) => g.repo === "uinaf/wax");
+  policy.grants.push({ ...grant, operation: "npm", package: "@uinaf/sample",
+    signer: "uinaf/.github/.github/workflows/publish-npm.yml" });
+  const bytes = JSON.stringify(policy);
+  const fixture = npmPin(bytes);
+  writeFileSync(join(cwd, "authority.json"), bytes);
+  const run = (expected: string, track: string, repo = grant.repo) => spawnSync(process.execPath,
+    ["--input-type=module", "-e", `import { npmPolicy } from "./npm-policy.ts";
+      npmPolicy(process.env, () => { throw Error("unexpected owner read"); });`],
+    { cwd, encoding: "utf8", env: { GITHUB_REPOSITORY: repo, GITHUB_REPOSITORY_ID: String(grant.repositoryId),
+      POLICY: expected, TRACK_POLICY: track, EXPECTED_POLICY: fixture } });
+  assert.equal(run(fixture, fixture).status, 0);
+  assert.notEqual(run(pin, fixture).status, 0);
+  assert.notEqual(run(fixture, pin).status, 0);
+  assert.notEqual(run(fixture, fixture, "uinaf/recall").status, 0);
+});
+
 test("planning and publication use the same independently pinned owner grants", () => {
   const pin = `sha256:${createHash("sha256").update(readFileSync(join(import.meta.dirname, "authority.json"))).digest("hex")}`;
   type Step = { uses?: string; run?: string; env?: Record<string, string> };
