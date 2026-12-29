@@ -176,10 +176,18 @@ the binding and verify the pinned grant. Grant `contents: read` and
 Isolated reviews call the read-only [formula audit](.github/workflows/audit-formula.yml).
 
 The formula and cask writers use GitHub App workload federation. Set
-`UINAF_HOMEBREW_CLIENT_ID` in the caller's `release` environment. Before
-changing the writer pin, authorize its exact `job_workflow_ref` for the
-caller's `release.yml` on pushes to `main`, restricted to the `release`
-environment ID. Keep the previous pin authorized until its runs finish.
+`UINAF_HOMEBREW_CLIENT_ID` in the caller's `release` environment. Restrict
+each policy to the calling repository, its release workflow file, pushes
+to `main` and the exact `release` environment node ID. For `job_workflow_ref`,
+choose **Matches** and use only the writer that caller needs:
+
+- Formula: `uinaf/.github/.github/workflows/update-formula.yml@*`
+- Cask: `uinaf/.github/.github/workflows/update-cask.yml@*`
+
+The policy accepts any ref of that file. Keep each caller pinned to a
+reviewed full commit SHA. Review changes to that SHA in the caller's PR;
+routine upgrades need no App policy edit.
+
 Each token requests Contents write for one repository. Recall, git-ship and
 Slopwake use `uinaf/homebrew-tap`. Only `uinaf/wax-canary` writes
 `Formula/wax-canary.rb` in `uinaf/homebrew-wax-canary` through the App.
