@@ -20,7 +20,9 @@ case "$*" in
   *"api -X PATCH "*)
     [[ $GH_TOKEN == writer && $* == *"refs/heads/main -f sha=$TAP_OID -F force=false --silent" ]]
     touch promoted ;;
-  *"api -X DELETE "*) touch deleted ;;
+  *"api -X DELETE "*)
+    if [[ $fault == delete_failed ]]; then echo 'gh: Unavailable (HTTP 503)' >&2; exit 1; fi
+    touch deleted ;;
   *"/git/refs -f ref=refs/heads/$branch -f sha=$BASE "*) touch created ;;
   *"/commits/$TAP_OID")
     tree=$(cat tap-tree)
@@ -53,6 +55,10 @@ bash "$script" create
 [[ -e created && $(cat output) == branch=homebrew-candidate/42-3-1 ]]
 fault=unpushed TAP_OID='' bash "$script" cleanup
 [[ -e deleted ]]
+rm deleted
+fault=delete_failed bash "$script" cleanup > cleanup.log
+grep -q '^::warning::.*homebrew-candidate/42-3-1' cleanup.log
+[[ ! -e deleted ]]
 for fault in tree moved failed stale transient outage denied none; do
   rm -f promoted deleted requests
   if fault=$fault bash "$script" promote; then

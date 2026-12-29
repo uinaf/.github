@@ -19,7 +19,9 @@ if [[ $1 == cleanup ]]; then
   # A failed push may leave the original base or an unacknowledged commit.
   # Only delete a ref we can identify from the action's own outputs.
   if [[ $(ref "$branch") == "${TAP_OID:-$BASE}" ]]; then
-    gh api -X DELETE "$repo/git/refs/heads/$branch" --silent
+    # Cleanup must not suppress installation tests after a successful promotion.
+    gh api -X DELETE "$repo/git/refs/heads/$branch" --silent ||
+      echo "::warning::Could not remove $branch; inspect the ref before retrying"
   else
     echo "::warning::Preserving changed or unknown branch $branch"
   fi
