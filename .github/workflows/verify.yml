@@ -66,6 +66,7 @@ jobs:
         run: npm ci && npm run verify
       - if: github.event_name == 'pull_request'
         run: npm ci --prefix release --ignore-scripts
+      - run: bash scripts/test-tap.sh
       - if: github.event_name == 'pull_request'
         run: node scripts/wax.ts install-preview
         env:

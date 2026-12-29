@@ -139,13 +139,19 @@ Version-only callers must stay on their previous pin. Isolated dispatch
 passes empty planner inputs through `review-formula.yml`.
 Both preparation and staging restore
 the binding and verify the pinned grant. Grant `contents: read` and
-`attestations: read`. [Pass the environment secret by name](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows)
-on the calling job, even when the key exists only in `release`:
+`attestations: read`. Production callers also grant `id-token: write`.
+Isolated reviews call the read-only [formula audit](.github/workflows/audit-formula.yml).
 
-```yaml
-secrets:
-  UINAF_CI_APP_PRIVATE_KEY: ${{ secrets.UINAF_CI_APP_PRIVATE_KEY }}
-```
+The formula and cask writers use GitHub App workload federation. Set
+`UINAF_HOMEBREW_CLIENT_ID` in the caller's `release` environment. Before
+changing the writer pin, authorize its exact `job_workflow_ref` for the
+caller's `release.yml` on pushes to `main`, restricted to the `release`
+environment ID. Keep the previous pin authorized until its runs finish.
+The App needs Contents write on `uinaf/homebrew-tap` only.
+
+After staging, the writer signs a candidate and waits for the tap's push
+verification on that commit. If `main` moves, rerun failed jobs to stage
+against the new base. Promotion only fast-forwards `main`.
 
 Keep dependencies, installation and tests in the
 [tap formulas](https://github.com/uinaf/homebrew-tap/tree/main/Formula).
@@ -194,8 +200,9 @@ push to `main` from `release.yml`. Build `unsigned.zip` with
 `ditto -c -k --keepParent slopwake.app unsigned.zip`. Check the
 [bundle layout](sign-app/Bundle.swift) when changing app resources.
 
-Pass each workflow's required secrets by name from the `release` environment.
-Only `sign-app` gets the Apple credentials. Only `update-cask` gets the tap key.
+Pass the Apple credentials by name to `sign-app` only. Grant `update-cask`
+`actions: read`, `contents: read`, `attestations: read` and `id-token: write`.
+Use the same federation setup as the CLI formula writer.
 
 Pass the signed artifact ID through installation, attestation and publication.
 After inspection, call [update-cask](.github/workflows/update-cask.yml) with

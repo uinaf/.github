@@ -2,30 +2,14 @@ name: Update CLI formula
 
 on:
   workflow_call:
-    secrets:
-      UINAF_CI_APP_PRIVATE_KEY:
-        description: Only production publishers pass the release environment key
-        required: false
-    outputs:
-      destination:
-        description: Verified repository for isolated review
-        value: ${{ jobs.audit.outputs.destination }}
-      proposal:
-        description: Audited formula for the isolated tap
-        value: ${{ jobs.audit.outputs.proposal }}
-      original:
-        description: Original formula blob for the isolated tap
-        value: ${{ jobs.audit.outputs.original }}
     inputs:
       version:
         required: true
         type: string
       notes-id:
-        description: Original planner artifact for a main push
         required: true
         type: string
       binding:
-        description: Planner binding digest for a main push
         required: true
         type: string
 
@@ -33,35 +17,36 @@ permissions: {}
 
 jobs:
   prepare:
-    if: >-
-      github.ref == 'refs/heads/main' &&
-      ((((github.repository == 'uinaf/recall' && github.repository_id == '1504695109') ||
-         (github.repository == 'uinaf/git-ship' && github.repository_id == '1504674175')) &&
-        github.event_name == 'push' &&
-        github.workflow_ref == format('{0}/.github/workflows/release.yml@refs/heads/main', github.repository)) ||
-       (((github.repository == 'uinaf/homebrew-wax-canary' && github.repository_id == '1514157212') ||
-         (github.repository == 'uinaf/homebrew-wax-canary-secondary' && github.repository_id == '1514482893') ||
-         (github.repository == 'altaywtf/homebrew-wax-canary' && github.repository_id == '1514727698')) &&
-        github.event_name == 'workflow_dispatch' &&
-        github.workflow_ref == format('{0}/.github/workflows/formula.yml@refs/heads/main', github.repository)))
-    runs-on: ubuntu-26.04
-    timeout-minutes: 10
-    permissions: &verify
+    permissions:
       contents: read
       attestations: read
-    env: &track
+    uses: $/.github/workflows/audit-formula.yml
+    with:
+      version: ${{ inputs.version }}
+      notes-id: ${{ inputs.notes-id }}
+      binding: ${{ inputs.binding }}
+
+  write:
+    if: >-
+      (github.repository == 'uinaf/recall' || github.repository == 'uinaf/git-ship') &&
+      needs.prepare.outputs.writer == 'app' && needs.prepare.outputs.destination == 'uinaf/homebrew-tap'
+    needs: prepare
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      attestations: read
+      id-token: write
+    env:
       POLICY: sha256:9aaae2122caf2c6da49c3f288a00b2093aa299e58c2c6e8d5f940fde36f23697
       BINDING: ${{ inputs.binding }}
       VERSION: ${{ inputs.version }}
+    environment:
+      name: release
+      deployment: false
     outputs:
-      destination: ${{ steps.route.outputs.destination }}
-      tap: ${{ steps.route.outputs.tap }}
-      writer: ${{ steps.route.outputs.writer }}
-      state: ${{ steps.plan.outputs.state }}
-      base: ${{ steps.plan.outputs.base }}
-      original: ${{ steps.plan.outputs.original }}
-      proposal: ${{ steps.plan.outputs.proposal }}
-      tool: ${{ steps.plan.outputs.tool }}
+      state: ${{ steps.stage.outputs.state }}
+      oid: ${{ steps.stage.outputs.state == 'current' && steps.stage.outputs.base || steps.commit.outputs.pushed-oid }}
     steps:
       - &tools
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -74,90 +59,16 @@ jobs:
         with:
           node-version: 26.15.1
           package-manager-cache: false
-      - &check-notes
-        if: github.event_name == 'push'
+      - if: github.event_name == 'push'
         run: test "$NOTES_ID" -gt 0
         env:
           NOTES_ID: ${{ inputs.notes-id }}
-      - &notes
-        if: github.event_name == 'push'
+      - if: github.event_name == 'push'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ inputs.notes-id }}
           path: payload
           merge-multiple: true
-      - id: route
-        run: node scripts/wax.ts formula route
-        env:
-          GH_TOKEN: ${{ github.token }}
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ steps.route.outputs.destination }}
-          ref: main
-          path: homebrew-tap
-          persist-credentials: false
-      - id: plan
-        run: node scripts/wax.ts formula prepare
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ inputs.version }}
-
-  audit:
-    needs: prepare
-    outputs:
-      destination: ${{ needs.prepare.outputs.writer == 'review' && needs.prepare.outputs.destination || '' }}
-      proposal: ${{ needs.prepare.outputs.writer == 'review' && needs.prepare.outputs.proposal || '' }}
-      original: ${{ needs.prepare.outputs.writer == 'review' && needs.prepare.outputs.original || '' }}
-    if: needs.prepare.outputs.state == 'changed' || needs.prepare.outputs.state == 'current'
-    runs-on: macos-26
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    env:
-      HOMEBREW_NO_AUTO_UPDATE: "1"
-      TOOL: ${{ needs.prepare.outputs.tool }}
-      TAP: ${{ needs.prepare.outputs.tap }}
-    steps:
-      - *tools
-      - name: Preserve audit tools before Homebrew replaces the workspace with the tap
-        run: git clone --local --no-hardlinks . "$RUNNER_TEMP/formula-tools"
-      - &brew
-        uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
-      - *node
-      - run: brew tap "$TAP"
-      - run: node "$RUNNER_TEMP/formula-tools/scripts/cask.ts" audit-formula
-        env:
-          BASE: ${{ needs.prepare.outputs.base }}
-          PROPOSAL: ${{ needs.prepare.outputs.proposal }}
-      - run: brew trust --formula "$TAP/$TOOL"
-      - run: brew readall --os=all --arch=all "$TAP"
-      - run: brew style "$TAP/$TOOL"
-      - run: brew audit --strict --online --formula "$TAP/$TOOL"
-        env:
-          HOMEBREW_GITHUB_API_TOKEN: ${{ github.token }}
-      - run: brew install "$TAP/$TOOL"
-      - run: brew test "$TAP/$TOOL"
-
-  write:
-    if: >-
-      (github.repository == 'uinaf/recall' || github.repository == 'uinaf/git-ship') &&
-      needs.prepare.outputs.writer == 'app' && needs.prepare.outputs.destination == 'uinaf/homebrew-tap'
-    needs: [prepare, audit]
-    runs-on: ubuntu-26.04
-    timeout-minutes: 12
-    permissions: *verify
-    env: *track
-    environment:
-      name: release
-      deployment: false
-    outputs:
-      state: ${{ steps.stage.outputs.state }}
-      oid: ${{ steps.stage.outputs.state == 'current' && steps.stage.outputs.base || steps.commit.outputs.pushed-oid }}
-    steps:
-      - *tools
-      - *node
-      - *check-notes
-      - *notes
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ needs.prepare.outputs.destination }}
@@ -171,16 +82,37 @@ jobs:
           VERSION: ${{ inputs.version }}
           ORIGINAL: ${{ needs.prepare.outputs.original }}
           PROPOSAL: ${{ needs.prepare.outputs.proposal }}
+      - id: token
+        if: steps.stage.outputs.state == 'changed'
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.UINAF_HOMEBREW_CLIENT_ID }}
+          private-key: '' # v3.5.0 uses OIDC when empty
+          owner: uinaf
+          repositories: homebrew-tap
+          permission-contents: write
+      - id: candidate
+        if: steps.stage.outputs.state == 'changed'
+        run: bash scripts/tap.sh create
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          BASE: ${{ steps.stage.outputs.base }}
       - id: commit
         if: steps.stage.outputs.state == 'changed'
         uses: pgaskin/push-signed-commits@312f771c6b38ac85bb73e8e68ed947fd6e84cba8 # v1.3.0
         with:
           path: homebrew-tap
           repository: ${{ needs.prepare.outputs.destination }}
-          branch: main
+          branch: ${{ steps.candidate.outputs.branch }}
           commit-message: "chore(${{ needs.prepare.outputs.tool }}): update to v${{ inputs.version }}"
-          app-id: ${{ vars.UINAF_CI_APP_CLIENT_ID }}
-          app-key: ${{ secrets.UINAF_CI_APP_PRIVATE_KEY }}
+          github-token: ${{ steps.token.outputs.token }}
+      - if: steps.stage.outputs.state == 'changed'
+        run: bash scripts/tap.sh promote
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          READ_TOKEN: ${{ github.token }}
+          BASE: ${{ steps.stage.outputs.base }}
+          TAP_OID: ${{ steps.commit.outputs.pushed-oid }}
       - if: steps.stage.outputs.state == 'changed'
         run: node scripts/wax.ts formula readback
         env:
@@ -204,7 +136,7 @@ jobs:
     steps:
       - *tools
       - run: git clone --local --no-hardlinks . "$RUNNER_TEMP/formula-tools"
-      - *brew
+      - uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
       - *node
       - run: brew tap "$TAP"
       - run: node "$RUNNER_TEMP/formula-tools/scripts/cask.ts" smoke-formula

@@ -240,7 +240,7 @@ test("cask staging restores the planner and only pushes a changed, audited propo
   }
   assert.deepEqual(prepare.steps.map(s => s.run).filter(cmd => cmd?.startsWith("node ")),
     ["node scripts/cask.ts check", "node scripts/wax.ts cask route", "node scripts/cask.ts verify-signed", "node scripts/wax.ts cask prepare"]);
-  const [stage, push, readback] = write.steps.slice(-3);
+  const [stage, , , push, , readback] = write.steps.slice(-6);
   assert.equal(stage.run, "node scripts/wax.ts cask stage");
   assert.equal(stage.env.ORIGINAL, "${{ needs.prepare.outputs.original }}");
   assert.equal(stage.env.PROPOSAL, "${{ needs.prepare.outputs.proposal }}");
@@ -263,8 +263,9 @@ function formulaPolicy(source: string, reviewSource: string) {
   assert.deepEqual(Object.keys(inputs), ["version", "notes-id", "binding"]);
   for (const key of Object.keys(inputs)) assert.equal(field(field(inputs, key), "required"), true);
   const jobs = field(workflow, "jobs");
-  const prepare = field(jobs, "prepare");
-  const audit = field(jobs, "audit");
+  const auditJobs = field(load(readFileSync(join(import.meta.dirname, "../.github/workflows/audit-formula.yml"), "utf8")), "jobs");
+  const prepare = field(auditJobs, "prepare");
+  const audit = field(auditJobs, "audit");
   const write = field(jobs, "write");
   const pin = `sha256:${createHash("sha256").update(readFileSync(join(import.meta.dirname, "authority.json"))).digest("hex")}`;
   for (const job of [prepare, write]) {
@@ -282,7 +283,7 @@ function formulaPolicy(source: string, reviewSource: string) {
   const isolated = field(reviewJobs, "audit");
   assert(isolated && typeof isolated === "object" && !("secrets" in isolated));
   const review = field(reviewJobs, "review");
-  assert.equal(field(isolated, "uses"), "$/.github/workflows/update-formula.yml");
+  assert.equal(field(isolated, "uses"), "$/.github/workflows/audit-formula.yml");
   assert.deepEqual(field(isolated, "with"), { version: "${{ inputs.version }}", "notes-id": "", binding: "" });
   assert.deepEqual(field(review, "needs"), ["audit", "isolation"]);
   assert.deepEqual(field(field(reviewJobs, "isolation"), "permissions"), { contents: "read", attestations: "read" });
@@ -299,7 +300,7 @@ function formulaPolicy(source: string, reviewSource: string) {
   }
   const checkout = repository(prepare, "actions/checkout@");
   const stage = repository(write, "actions/checkout@");
-  const push = repository(write, "pgaskin/push-signed-commits@");
+  const push = repository(write, "pgaskin/push-signed-commits@", "${{ steps.candidate.outputs.branch }}");
   const reviewCheckout = repository(review, "actions/checkout@");
   const reviewPush = repository(review, "pgaskin/push-signed-commits@", "wax-review");
   const peer = repository(field(reviewJobs, "isolation"), "actions/checkout@");
@@ -408,7 +409,7 @@ test("formula callers stay within their authorized checkout, audit and signed de
 test("Slopwake requires only the environment secrets used by each writer", () => {
   for (const [file, job, keys] of [
     ["sign-app", "sign", ["APPLE_DEVELOPER_ID_CERTIFICATE_P12_BASE64", "APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD", "APPLE_NOTARY_API_KEY_P8_BASE64"]],
-    ["update-cask", "write", ["UINAF_CI_APP_PRIVATE_KEY"]],
+    ["update-cask", "write", []],
   ] as const) {
     const source = readFileSync(join(import.meta.dirname, `../.github/workflows/${file}.yml`), "utf8");
     const workflow = load(source);
@@ -416,8 +417,8 @@ test("Slopwake requires only the environment secrets used by each writer", () =>
     const trigger = workflow.on;
     assert(trigger && typeof trigger === "object" && "workflow_call" in trigger);
     const call = trigger.workflow_call;
-    assert(call && typeof call === "object" && "secrets" in call);
-    assert.deepEqual(call.secrets, Object.fromEntries(keys.map(key => [key, { required: true }])));
+    assert(call && typeof call === "object");
+    assert.deepEqual("secrets" in call ? call.secrets : {}, Object.fromEntries(keys.map(key => [key, { required: true }])));
     assert(workflow.jobs && typeof workflow.jobs === "object");
     for (const [name, value] of Object.entries(workflow.jobs)) {
       const refs = [...JSON.stringify(value).matchAll(/secrets\.(\w+)/g)].map(match => match[1]);
@@ -427,42 +428,70 @@ test("Slopwake requires only the environment secrets used by each writer", () =>
   }
 });
 
+test("only production writers exchange OIDC for a tap-scoped token after staging", () => {
+  for (const kind of ["formula", "cask"]) {
+    const source = readFileSync(join(import.meta.dirname, `../.github/workflows/update-${kind}.yml`), "utf8");
+    const workflow = load(source) as { on: { workflow_call: object }; jobs: Record<string, {
+      permissions: Record<string, string>; steps: { id: string; if: string; uses: string; run: string; with: Record<string, string>; env: Record<string, string> }[];
+    }> };
+    assert(!("secrets" in workflow.on.workflow_call));
+    assert(!source.includes("secrets."));
+    for (const [name, job] of Object.entries(workflow.jobs))
+      assert.equal(job.permissions["id-token"], name === "write" ? "write" : undefined);
+    const [stage, token, candidate, push, promote, readback] = workflow.jobs.write.steps.slice(-6);
+    assert.equal(stage.id, "stage");
+    for (const step of [token, candidate, push, promote, readback])
+      assert.equal(step.if, "steps.stage.outputs.state == 'changed'");
+    assert.match(token.uses, /^actions\/create-github-app-token@[a-f0-9]{40}$/);
+    assert.deepEqual(token.with, {
+      "client-id": "${{ vars.UINAF_HOMEBREW_CLIENT_ID }}", "private-key": "", owner: "uinaf",
+      repositories: "homebrew-tap", "permission-contents": "write",
+    });
+    assert.equal(candidate.run, "bash scripts/tap.sh create");
+    assert.equal(push.with.branch, "${{ steps.candidate.outputs.branch }}");
+    assert.equal(push.with["github-token"], "${{ steps.token.outputs.token }}");
+    assert.equal(promote.run, "bash scripts/tap.sh promote");
+    assert.equal(promote.env.TAP_OID, readback.env.TAP_OID);
+    assert.equal(promote.env.BASE, readback.env.BASE);
+  }
+});
+
 test("only an audited, freshly staged formula can reach the signed push", () => {
   const source = readFileSync(join(import.meta.dirname, "../.github/workflows/update-formula.yml"), "utf8");
   const workflow = load(source);
-  const preserve = source.indexOf('git clone --local --no-hardlinks . "$RUNNER_TEMP/formula-tools"');
-  const setup = source.indexOf("Homebrew/actions/setup-homebrew@");
+  const audit = readFileSync(join(import.meta.dirname, "../.github/workflows/audit-formula.yml"), "utf8");
+  const preserve = audit.indexOf('git clone --local --no-hardlinks . "$RUNNER_TEMP/formula-tools"');
+  const setup = audit.indexOf("Homebrew/actions/setup-homebrew@");
   assert(preserve >= 0 && preserve < setup);
-  assert(source.indexOf('node "$RUNNER_TEMP/formula-tools/scripts/cask.ts" audit-formula') > setup);
+  assert(audit.indexOf('node "$RUNNER_TEMP/formula-tools/scripts/cask.ts" audit-formula') > setup);
+  assert(!audit.includes("id-token") && !audit.includes("secrets."));
   assert(workflow && typeof workflow === "object" && "jobs" in workflow);
-  assert.partialDeepStrictEqual(workflow, {
-    on: { workflow_call: { secrets: { UINAF_CI_APP_PRIVATE_KEY: { required: false } } } },
-  });
   const jobs = workflow.jobs;
   assert(jobs && typeof jobs === "object" && "write" in jobs);
   const write = jobs.write;
   assert(write && typeof write === "object" && "steps" in write && Array.isArray(write.steps));
   assert.partialDeepStrictEqual(write, {
-    needs: ["prepare", "audit"],
+    needs: "prepare",
     permissions: { contents: "read", attestations: "read" },
     environment: { name: "release" },
   });
   assert.partialDeepStrictEqual(jobs, {
-    prepare: { permissions: { contents: "read", attestations: "read" } },
-    audit: { permissions: { contents: "read" }, outputs: {
-      proposal: "${{ needs.prepare.outputs.writer == 'review' && needs.prepare.outputs.proposal || '' }}",
-      original: "${{ needs.prepare.outputs.writer == 'review' && needs.prepare.outputs.original || '' }}",
-    } },
+    prepare: { uses: "$/.github/workflows/audit-formula.yml", permissions: { contents: "read", attestations: "read" } },
   });
-  const [stage, push, readback] = write.steps.slice(-3);
+  assert.partialDeepStrictEqual(load(audit), { jobs: {
+    prepare: { permissions: { contents: "read", attestations: "read" } },
+    audit: { needs: "prepare", permissions: { contents: "read" }, outputs: {
+      proposal: "${{ needs.prepare.outputs.proposal }}",
+      original: "${{ needs.prepare.outputs.original }}",
+    } },
+  } });
+  const [stage, , , push, , readback] = write.steps.slice(-6);
   assert.equal(stage.run, "node scripts/wax.ts formula stage");
   assert.equal(stage.env.ORIGINAL, "${{ needs.prepare.outputs.original }}");
   assert.equal(stage.env.PROPOSAL, "${{ needs.prepare.outputs.proposal }}");
   assert.equal(push.if, "steps.stage.outputs.state == 'changed'");
   assert.match(push.uses, /^pgaskin\/push-signed-commits@[a-f0-9]{40}$/);
   assert.equal(push.with.repository, "${{ needs.prepare.outputs.destination }}");
-  assert.equal(push.with["app-key"], "${{ secrets.UINAF_CI_APP_PRIVATE_KEY }}");
-  assert.equal(source.split("secrets.").length, 2);
   assert.equal(readback.if, push.if);
   assert.equal(readback.run, "node scripts/wax.ts formula readback");
   assert.equal(readback.env.TAP_OID, "${{ steps.commit.outputs.pushed-oid }}");

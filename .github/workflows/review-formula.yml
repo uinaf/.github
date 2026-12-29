@@ -19,7 +19,7 @@ jobs:
     permissions: &read
       contents: read
       attestations: read
-    uses: $/.github/workflows/update-formula.yml
+    uses: $/.github/workflows/audit-formula.yml
     with:
       version: ${{ inputs.version }}
       # Isolated dispatch verifies an existing release without a planner.
