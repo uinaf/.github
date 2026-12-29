@@ -8,7 +8,7 @@ Repository-local files take precedence.
 ## Pinning
 
 This repository publishes only its source and notes. Its [release workflow](.github/workflows/release.yml)
-passes the notes artifact ID and tag to the publisher. Inspection compares the
+passes the notes artifact ID and plan binding to the publisher. Inspection compares the
 original `WORKFLOW_NOTES` file with the release body and checks the signed commit.
 Wax must independently confirm the same release plan.
 Re-run failed jobs only. A full rerun on a tagged commit stops at planning.
@@ -26,6 +26,14 @@ uses: uinaf/.github/.github/actions/scan@<sha> # vX.Y.Z
 - Removing an input, adding a required input, renaming an output, or changing
   a default that alters caller behavior ships as a major (`feat!:` or a
   `BREAKING CHANGE` footer). Majors need a human merge in each caller.
+
+### Wax setup
+
+Release planning, CLI and npm publication, and Homebrew updates use
+[Wax 1.0.1](https://github.com/uinaf/wax/releases/tag/v1.0.1). Each Linux job
+verifies the bundled archive and build provenance, then checks the signed
+release with GitHub before putting Wax on `PATH`. Callers need no setup step.
+Keep the live check in mind when diagnosing a GitHub outage.
 
 ## Check container tags
 
