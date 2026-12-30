@@ -1,8 +1,12 @@
 import Foundation
+import CryptoKit
 
 nonisolated var files: FileManager { .default }
 let signer = URL(fileURLWithPath: CommandLine.arguments[1]).path
 let caller = [
+    "GITHUB_REPOSITORY_ID": "1330848886",
+    "APP_PROFILE": #"{"app":"slopwake","executable":"slopwake","identifier":"dev.uinaf.slopwake","architectures":["arm64","x86_64"],"resources":["PkgInfo","Resources/AppIcon.icns","Resources/Assets.car"],"archive":"slopwake-{version}-macos-universal.zip","wrapped":false}"#,
+    "UNSIGNED_SHA256": String(repeating: "a", count: 64),
     "ARTIFACT_ID": "123", "RELEASE_VERSION": "1.2.3",
     "GITHUB_REPOSITORY": "uinaf/slopwake", "GITHUB_EVENT_NAME": "push",
     "GITHUB_REF": "refs/heads/main",
@@ -20,7 +24,12 @@ func run(_ tool: String, _ args: [String], changing: [String: String] = [:],
     let process = Process()
     process.executableURL = URL(fileURLWithPath: tool)
     process.arguments = args
-    process.environment = caller.merging(changing) { _, new in new }
+    var env = caller
+    if args == ["prepare"] {
+        let bytes = try Data(contentsOf: URL(fileURLWithPath: archive))
+        env["UNSIGNED_SHA256"] = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+    }
+    process.environment = env.merging(changing) { _, new in new }
     let errors = Pipe()
     process.standardError = errors
     try process.run()
@@ -95,6 +104,12 @@ func test() throws {
     guard files.changeCurrentDirectoryPath(root.path) else { throw Failure(reason: root.path) }
     umask(0o022)
     try run(signer, ["inputs"])
+    try run(signer, ["inputs"], changing: ["GITHUB_REPOSITORY_ID": "1235808393"], reject: "Unexpected caller")
+    for (from, to) in [("dev.uinaf.slopwake", "local.endelito"), ("Resources/Assets.car", "../Assets.car"),
+                       ("slopwake-{version}", "../slopwake-{version}")] {
+        try run(signer, ["inputs"], changing: ["APP_PROFILE": caller["APP_PROFILE"]!.replacingOccurrences(of: from, with: to)],
+                reject: "Unexpected app profile")
+    }
     for (key, value) in ["GITHUB_REPOSITORY": "uinaf/other", "GITHUB_EVENT_NAME": "pull_request",
                          "GITHUB_REF": "refs/heads/dev", "GITHUB_WORKFLOW_REF": "other.yml"] {
         try run(signer, ["inputs"], changing: [key: value], reject: "Unexpected caller")
@@ -143,6 +158,25 @@ func test() throws {
     try prepare("empty Assets.car", reject: "Empty resource") {
         try Data().write(to: URL(fileURLWithPath: contents + "Resources/Assets.car"))
     }
+    let dotfiles = [
+        "GITHUB_REPOSITORY_ID": "1235808393", "GITHUB_REPOSITORY": "altaywtf/dotfiles",
+        "GITHUB_WORKFLOW_REF": "altaywtf/dotfiles/.github/workflows/verify.yml@refs/heads/main",
+        "APP_PROFILE": #"{"app":"Dotfiles","executable":"dotfiles","identifier":"dev.uinaf.dotfiles","architectures":["arm64"],"resources":["Resources/AppIcon.icns"],"archive":"dotfiles-{version}-macos-arm64.zip","wrapped":false}"#,
+    ]
+    try run(signer, ["inputs"], changing: dotfiles)
+    try files.moveItem(atPath: "original", toPath: "slopwake.app")
+    try writePlist(["CFBundleIdentifier": "dev.uinaf.dotfiles", "CFBundleExecutable": "dotfiles"])
+    try files.removeItem(atPath: contents + "PkgInfo")
+    try files.removeItem(atPath: contents + "Resources/Assets.car")
+    try run("/usr/bin/lipo", [executable, "-thin", "arm64", "-output", contents + "MacOS/dotfiles"])
+    try files.removeItem(atPath: executable)
+    try files.moveItem(atPath: "slopwake.app", toPath: "Dotfiles.app")
+    try files.createDirectory(atPath: "payload", withIntermediateDirectories: false)
+    try run("/usr/bin/ditto", ["-c", "-k", "--keepParent", "Dotfiles.app", archive])
+    try run(signer, ["prepare"], changing: dotfiles.merging(["UNSIGNED_SHA256": caller["UNSIGNED_SHA256"]!]) { _, new in new },
+            reject: "Artifact digest mismatch")
+    try run(signer, ["prepare"], reject: invalidPath)
+    try run(signer, ["prepare"], changing: dotfiles)
 }
 
 do {

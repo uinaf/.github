@@ -237,14 +237,39 @@ GITHUB_REPOSITORY=uinaf/.github GITHUB_SHA=82afc821f81e1d022a4e71f7eefe702917242
   TAG=v4.13.1 WORKFLOW_NOTES=notes.md node scripts/inspect-release.ts
 ```
 
+## Sign a macOS App
+
+Call [sign-app](.github/workflows/sign-app.yml) from a protected push to `main`.
+The caller uploads only `unsigned.zip` and supplies its artifact ID, ZIP SHA-256,
+stable version and JSON `profile`. For example:
+
+```json
+{
+  "app": "Dotfiles",
+  "executable": "dotfiles",
+  "identifier": "dev.uinaf.dotfiles",
+  "architectures": ["arm64"],
+  "resources": ["Resources/AppIcon.icns"],
+  "archive": "dotfiles-{version}-macos-arm64.zip",
+  "wrapped": false
+}
+```
+
+List every resource relative to `Contents`. A wrapped ZIP has an outer folder
+named after the app with `README.md`, `LICENSE`, `VERSION` and the bundle.
+Nested code and entitlements are unsupported. Review the repository ID,
+workflow, identity and architectures in [Profile.swift](sign-app/Profile.swift)
+before granting another caller access. The signing job reads the caller's
+protected environment directly. Never forward secrets or execute caller code.
+
 ## Release Slopwake
 
-Only `uinaf/slopwake` calls [sign-app](.github/workflows/sign-app.yml) on a
+`uinaf/slopwake` calls [sign-app](.github/workflows/sign-app.yml) on a
 push to `main` from `release.yml`. Build `unsigned.zip` with
 `ditto -c -k --keepParent slopwake.app unsigned.zip`. Check the
 [bundle layout](sign-app/Bundle.swift) when changing app resources.
 
-Pass the Apple credentials by name to `sign-app` only. Grant `update-cask`
+Grant `update-cask`
 `actions: read`, `contents: read`, `attestations: read` and `id-token: write`.
 Use the same federation setup as the CLI formula writer.
 
