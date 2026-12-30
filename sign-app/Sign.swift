@@ -9,7 +9,7 @@ private func decoded(_ name: String) throws -> Data {
 }
 
 private func privateDirectory() throws -> URL {
-    URL(fileURLWithPath: try required("RUNNER_TEMP")).appendingPathComponent("slopwake-signing")
+    URL(fileURLWithPath: try required("RUNNER_TEMP")).appendingPathComponent("app-signing")
 }
 
 func cleanup() throws {
@@ -36,10 +36,11 @@ private func withPrivateDirectory(_ body: (URL) throws -> Void) throws {
 
 private func verify(_ team: String, bundle app: String = app) throws {
     try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", app])
-    for arch in ["arm64", "x86_64"] {
+    for arch in profile.architectures {
         let output = try run("/usr/bin/codesign", ["--display", "--verbose=4", "--arch", arch, app], stderr: true)
         let lines = String(decoding: output, as: UTF8.self).split(separator: "\n")
         guard lines.contains("TeamIdentifier=\(team)"),
+              lines.contains("Identifier=\(profile.identifier)"),
               lines.contains(where: { $0.hasPrefix("CodeDirectory ") && $0.contains("flags=") && $0.contains("runtime") }),
               lines.contains(where: { $0.hasPrefix("Timestamp=") && $0 != "Timestamp=none" }),
               lines.contains(where: { $0.hasPrefix("Authority=Developer ID Application:") }) else {
@@ -49,7 +50,7 @@ private func verify(_ team: String, bundle app: String = app) throws {
 }
 
 private func package(_ path: String) throws {
-    try run("/usr/bin/ditto", ["-c", "-k", "--sequesterRsrc", "--keepParent", app, path])
+    try run("/usr/bin/ditto", ["-c", "-k", "--sequesterRsrc", "--keepParent", "stage/" + profile.package, path])
 }
 
 private func secret(_ bytes: Data, at url: URL) throws {
@@ -82,7 +83,16 @@ func sign(_ version: String) throws {
     try package(submission)
     try withPrivateDirectory { directory in
         let key = directory.appendingPathComponent("AuthKey_\(keyID).p8")
-        try secret(decoded("APPLE_NOTARY_API_KEY_P8_BASE64"), at: key)
+        let env = ProcessInfo.processInfo.environment
+        let raw = env["APPLE_NOTARY_API_KEY_P8"] ?? ""
+        guard raw.isEmpty != (env["APPLE_NOTARY_API_KEY_P8_BASE64"] ?? "").isEmpty else {
+            throw Failure("Provide exactly one notary key encoding")
+        }
+        if !raw.isEmpty {
+            try secret(Data((raw + "\n").utf8), at: key)
+        } else {
+            try secret(decoded("APPLE_NOTARY_API_KEY_P8_BASE64"), at: key)
+        }
         try run("/usr/bin/openssl", ["pkey", "-in", key.path, "-noout"])
         let auth = ["--key", key.path, "--key-id", keyID, "--issuer", issuer]
         func notary(_ args: [String]) throws -> [String: Any] {
@@ -116,9 +126,9 @@ func sign(_ version: String) throws {
     try verify(team)
     try run("/usr/sbin/spctl", ["--assess", "--type", "execute", app])
     try FileManager.default.createDirectory(atPath: "dist", withIntermediateDirectories: false)
-    let name = "slopwake-\(version)-macos-universal.zip"
+    let name = profile.archive.replacingOccurrences(of: "{version}", with: version)
     try package("dist/" + name)
-    let final = "stage/final/slopwake.app"
+    let final = "stage/final/" + profile.path
     try run("/usr/bin/ditto", ["-x", "-k", "dist/" + name, "stage/final"])
     try validate(version, bundle: final)
     try verify(team, bundle: final)

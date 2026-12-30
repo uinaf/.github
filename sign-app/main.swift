@@ -47,7 +47,15 @@ func digest(_ file: String) throws -> String {
     return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
 }
 
-nonisolated let app = "stage/slopwake.app"
+nonisolated let profile: Profile = {
+    do { return try Profile.load() }
+    catch {
+        let message = (error as? Failure)?.message ?? "Invalid app profile"
+        FileHandle.standardError.write(Data("\(message)\n".utf8))
+        exit(1)
+    }
+}()
+nonisolated var app: String { "stage/" + profile.path }
 nonisolated let distribution = "apple-codesign-0.29.0-macos-universal"
 
 func installSigner() throws {
@@ -78,11 +86,8 @@ do {
     }
     switch CommandLine.arguments.dropFirst().first {
     case "inputs":
-        guard try required("GITHUB_REPOSITORY") == "uinaf/slopwake",
-              try required("GITHUB_EVENT_NAME") == "push",
-              try required("GITHUB_REF") == "refs/heads/main",
-              try required("GITHUB_WORKFLOW_REF") == "uinaf/slopwake/.github/workflows/release.yml@refs/heads/main" else {
-            throw Failure("Unexpected caller")
+        guard try required("UNSIGNED_SHA256").wholeMatch(of: #/[a-f0-9]{64}/#) != nil else {
+            throw Failure("Invalid artifact digest")
         }
     case "prepare":
         try unpack()

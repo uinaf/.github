@@ -1,15 +1,24 @@
-name: Sign Slopwake
+name: Sign a macOS app
 
 on:
   workflow_call:
-    secrets:
-      APPLE_DEVELOPER_ID_CERTIFICATE_P12_BASE64:
-        required: true
-      APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD:
-        required: true
-      APPLE_NOTARY_API_KEY_P8_BASE64:
-        required: true
     inputs:
+      environment:
+        description: Protected signing environment in the calling repository
+        type: string
+        default: release
+      team:
+        description: Expected Apple Developer Team ID
+        required: true
+        type: string
+      profile:
+        description: JSON app layout and archive naming policy
+        required: true
+        type: string
+      sha256:
+        description: SHA-256 of unsigned.zip from the build job
+        required: true
+        type: string
       artifact-id:
         description: Same-run artifact containing only unsigned.zip
         required: true
@@ -20,23 +29,18 @@ on:
         type: string
     outputs:
       artifact-id:
-        description: Signed universal archive and SHA256SUMS
+        description: Signed ZIP and SHA256SUMS
         value: ${{ jobs.sign.outputs.artifact-id }}
 
 permissions: {}
 
 jobs:
   sign:
-    if: >-
-      github.repository == 'uinaf/slopwake' &&
-      github.repository_id == '1330848886' &&
-      github.event_name == 'push' &&
-      github.ref == 'refs/heads/main' &&
-      github.workflow_ref == 'uinaf/slopwake/.github/workflows/release.yml@refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: macos-26
     timeout-minutes: 120
     environment:
-      name: release
+      name: ${{ inputs.environment }}
       deployment: false
     permissions:
       contents: read
@@ -46,6 +50,9 @@ jobs:
     env:
       ARTIFACT_ID: ${{ inputs.artifact-id }}
       RELEASE_VERSION: ${{ inputs.version }}
+      APP_PROFILE: ${{ inputs.profile }}
+      APPLE_TEAM_ID: ${{ inputs.team }}
+      UNSIGNED_SHA256: ${{ inputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -68,10 +75,10 @@ jobs:
         env:
           APPLE_DEVELOPER_ID_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_DEVELOPER_ID_CERTIFICATE_P12_BASE64 }}
           APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD }}
+          APPLE_NOTARY_API_KEY_P8: ${{ secrets.APPLE_NOTARY_API_KEY_P8 }}
           APPLE_NOTARY_API_KEY_P8_BASE64: ${{ secrets.APPLE_NOTARY_API_KEY_P8_BASE64 }}
-          APPLE_NOTARY_API_KEY_ID: ${{ vars.APPLE_NOTARY_API_KEY_ID }}
-          APPLE_NOTARY_API_ISSUER_ID: ${{ vars.APPLE_NOTARY_API_ISSUER_ID }}
-          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          APPLE_NOTARY_API_KEY_ID: ${{ vars.APPLE_NOTARY_API_KEY_ID || secrets.APPLE_NOTARY_API_KEY_ID }}
+          APPLE_NOTARY_API_ISSUER_ID: ${{ vars.APPLE_NOTARY_API_ISSUER_ID || secrets.APPLE_NOTARY_API_ISSUER_ID }}
       - if: always() && steps.sign.outcome != 'skipped'
         run: ./signer cleanup
       - id: upload

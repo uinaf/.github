@@ -9,11 +9,15 @@ func unpack() throws {
         throw Failure("Expected only unsigned.zip")
     }
 
-    let root = "slopwake.app/Contents/"
-    let executable = root + "MacOS/slopwake"
-    let directories: Set = ["slopwake.app/", root, root + "MacOS/", root + "Resources/"]
-    let allowed: Set = [executable, root + "Info.plist", root + "PkgInfo",
-                        root + "Resources/Assets.car", root + "Resources/AppIcon.icns"]
+    guard try digest(archive) == required("UNSIGNED_SHA256") else { throw Failure("Artifact digest mismatch") }
+    let executable = profile.path + "/Contents/MacOS/" + profile.executable
+    let allowed = profile.files
+    var directories = Set<String>()
+    for path in allowed {
+        for slash in path.indices where path[slash] == "/" {
+            directories.insert(String(path[...slash]))
+        }
+    }
     let metadata = Set(allowed.union(directories).map { path in
         let url = URL(fileURLWithPath: path)
         return String(path.dropLast(url.lastPathComponent.count + (path.hasSuffix("/") ? 1 : 0)))
@@ -54,6 +58,11 @@ func unpack() throws {
         guard let size = sizes[path], size > 0 else { throw Failure("Empty resource") }
         let data = try run("/usr/bin/unzip", ["-p", archive, path], limit: size)
         guard data.count == size else { throw Failure("Truncated resource") }
+        if path != executable {
+            let magic = data.prefix(4).map { String(format: "%02x", $0) }.joined()
+            guard !["feedface", "feedfacf", "cefaedfe", "cffaedfe", "cafebabe", "cafebabf",
+                    "bebafeca", "bfbafeca"].contains(magic) else { throw Failure("Unexpected nested code") }
+        }
         let target = "stage/" + path
         try data.write(to: URL(fileURLWithPath: target), options: .withoutOverwriting)
         if path == executable {
@@ -66,13 +75,20 @@ func validate(_ version: String, bundle app: String = app) throws {
     let data = try Data(contentsOf: URL(fileURLWithPath: app + "/Contents/Info.plist"))
     guard let info = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
           info["CFBundleShortVersionString"] as? String == version,
-          info["CFBundleIdentifier"] as? String == "dev.uinaf.slopwake",
-          info["CFBundleExecutable"] as? String == "slopwake",
+          info["CFBundleIdentifier"] as? String == profile.identifier,
+          info["CFBundleExecutable"] as? String == profile.executable,
           info["CFBundlePackageType"] as? String == "APPL" else {
-        throw Failure("Unexpected Slopwake Info.plist or version")
+        throw Failure("Unexpected Info.plist or version")
     }
-    let archs = try run("/usr/bin/lipo", ["-archs", app + "/Contents/MacOS/slopwake"])
-    guard String(decoding: archs, as: UTF8.self).split(whereSeparator: \.isWhitespace).sorted() == ["arm64", "x86_64"] else {
-        throw Failure("Expected exactly arm64 and x86_64")
+    let binary = app + "/Contents/MacOS/" + profile.executable
+    let archs = try run("/usr/bin/lipo", ["-archs", binary])
+    guard String(decoding: archs, as: UTF8.self).split(whereSeparator: \.isWhitespace).map(String.init).sorted() == profile.architectures else {
+        throw Failure("Expected exactly " + profile.architectures.joined(separator: " and "))
+    }
+    for arch in profile.architectures {
+        let commands = try run("/usr/bin/otool", ["-arch", arch, "-l", binary])
+        if !String(decoding: commands, as: UTF8.self).contains("cmd LC_CODE_SIGNATURE") { continue }
+        let entitlements = try run("/usr/bin/codesign", ["-d", "--arch", arch, "--entitlements", "-", binary])
+        guard entitlements.isEmpty else { throw Failure("Unexpected entitlements") }
     }
 }

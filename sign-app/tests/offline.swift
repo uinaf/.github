@@ -1,8 +1,12 @@
 import Foundation
+import CryptoKit
 
 nonisolated var files: FileManager { .default }
 let signer = URL(fileURLWithPath: CommandLine.arguments[1]).path
 let caller = [
+    "APPLE_TEAM_ID": "ABCDEFGHIJ",
+    "APP_PROFILE": #"{"app":"slopwake","executable":"slopwake","identifier":"dev.uinaf.slopwake","architectures":["arm64","x86_64"],"resources":["PkgInfo","Resources/AppIcon.icns","Resources/Assets.car"],"archive":"slopwake-{version}-macos-universal.zip"}"#,
+    "UNSIGNED_SHA256": String(repeating: "a", count: 64),
     "ARTIFACT_ID": "123", "RELEASE_VERSION": "1.2.3",
     "GITHUB_REPOSITORY": "uinaf/slopwake", "GITHUB_EVENT_NAME": "push",
     "GITHUB_REF": "refs/heads/main",
@@ -20,7 +24,12 @@ func run(_ tool: String, _ args: [String], changing: [String: String] = [:],
     let process = Process()
     process.executableURL = URL(fileURLWithPath: tool)
     process.arguments = args
-    process.environment = caller.merging(changing) { _, new in new }
+    var env = caller
+    if args == ["prepare"] {
+        let bytes = try Data(contentsOf: URL(fileURLWithPath: archive))
+        env["UNSIGNED_SHA256"] = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+    }
+    process.environment = env.merging(changing) { _, new in new }
     let errors = Pipe()
     process.standardError = errors
     try process.run()
@@ -95,6 +104,13 @@ func test() throws {
     guard files.changeCurrentDirectoryPath(root.path) else { throw Failure(reason: root.path) }
     umask(0o022)
     try run(signer, ["inputs"])
+    try run(signer, ["inputs"], changing: ["APPLE_TEAM_ID": "invalid"], reject: "Unexpected app profile")
+    for (from, to) in [("dev.uinaf.slopwake", "invalid/id"), ("Resources/Assets.car", "../Assets.car"),
+                       ("x86_64", "unknown"),
+                       ("slopwake-{version}", "../slopwake-{version}")] {
+        try run(signer, ["inputs"], changing: ["APP_PROFILE": caller["APP_PROFILE"]!.replacingOccurrences(of: from, with: to)],
+                reject: "Unexpected app profile")
+    }
     for (key, value) in ["GITHUB_REPOSITORY": "uinaf/other", "GITHUB_EVENT_NAME": "pull_request",
                          "GITHUB_REF": "refs/heads/dev", "GITHUB_WORKFLOW_REF": "other.yml"] {
         try run(signer, ["inputs"], changing: [key: value], reject: "Unexpected caller")
@@ -126,6 +142,10 @@ func test() throws {
         try files.copyItem(atPath: executable, toPath: contents + "MacOS/helper")
     }
     try prepare("duplicate", reject: invalidPath, duplicate: true)
+    try prepare("disguised executable", reject: "Unexpected nested code") {
+        try files.removeItem(atPath: contents + "Resources/Assets.car")
+        try files.copyItem(atPath: executable, toPath: contents + "Resources/Assets.car")
+    }
     for (key, value) in ["CFBundleIdentifier": "other", "CFBundleExecutable": "other",
                          "CFBundlePackageType": "BNDL", "CFBundleShortVersionString": "1.2.4"] {
         try prepare(key, reject: "Info.plist") { try writePlist([key: value]) }
@@ -143,6 +163,46 @@ func test() throws {
     try prepare("empty Assets.car", reject: "Empty resource") {
         try Data().write(to: URL(fileURLWithPath: contents + "Resources/Assets.car"))
     }
+    let dotfiles = [
+        "GITHUB_REPOSITORY": "altaywtf/dotfiles",
+        "GITHUB_WORKFLOW_REF": "altaywtf/dotfiles/.github/workflows/verify.yml@refs/heads/main",
+        "APP_PROFILE": #"{"app":"Dotfiles","executable":"dotfiles","identifier":"dev.uinaf.dotfiles","architectures":["arm64"],"resources":["Resources/AppIcon.icns"],"archive":"dotfiles-{version}-macos-arm64.zip"}"#,
+    ]
+    try run(signer, ["inputs"], changing: dotfiles)
+    try files.moveItem(atPath: "original", toPath: "slopwake.app")
+    try writePlist(["CFBundleIdentifier": "dev.uinaf.dotfiles", "CFBundleExecutable": "dotfiles"])
+    try files.removeItem(atPath: contents + "PkgInfo")
+    try files.removeItem(atPath: contents + "Resources/Assets.car")
+    try run("/usr/bin/lipo", [executable, "-thin", "arm64", "-output", contents + "MacOS/dotfiles"])
+    try files.removeItem(atPath: executable)
+    try files.moveItem(atPath: "slopwake.app", toPath: "Dotfiles.app")
+    try files.createDirectory(atPath: "payload", withIntermediateDirectories: false)
+    try run("/usr/bin/ditto", ["-c", "-k", "--keepParent", "Dotfiles.app", archive])
+    try run(signer, ["prepare"], changing: dotfiles.merging(["UNSIGNED_SHA256": caller["UNSIGNED_SHA256"]!]) { _, new in new },
+            reject: "Artifact digest mismatch")
+    try run(signer, ["prepare"], reject: invalidPath)
+    try run(signer, ["prepare"], changing: dotfiles)
+    try files.removeItem(atPath: "stage")
+    try files.removeItem(atPath: archive)
+    let other = [
+        "GITHUB_REPOSITORY": "example/another",
+        "GITHUB_WORKFLOW_REF": "example/another/.github/workflows/publish.yml@refs/heads/main",
+        "APPLE_TEAM_ID": "OTHER12345",
+        "APP_PROFILE": #"{"app":"Other App","executable":"tool","identifier":"org.example.tool","architectures":["arm64"],"resources":["Resources/en.lproj/Localizable.strings"],"archive":"other-{version}.zip","folder":{"name":"Download","files":["NOTICE"]}}"#,
+    ]
+    let base = "Download/Other App.app/Contents/"
+    try files.createDirectory(atPath: base + "Resources/en.lproj", withIntermediateDirectories: true)
+    try files.createDirectory(atPath: base + "MacOS", withIntermediateDirectories: true)
+    try files.copyItem(atPath: "Dotfiles.app/Contents/MacOS/dotfiles", toPath: base + "MacOS/tool")
+    let info = ["CFBundleIdentifier": "org.example.tool", "CFBundleExecutable": "tool",
+                "CFBundlePackageType": "APPL", "CFBundleShortVersionString": "1.2.3"]
+    try PropertyListSerialization.data(fromPropertyList: info, format: .binary, options: 0)
+        .write(to: URL(fileURLWithPath: base + "Info.plist"))
+    for file in ["Download/NOTICE", base + "Resources/en.lproj/Localizable.strings"] {
+        try Data("text".utf8).write(to: URL(fileURLWithPath: file))
+    }
+    try run("/usr/bin/ditto", ["-c", "-k", "--keepParent", "Download", archive])
+    try run(signer, ["prepare"], changing: other)
 }
 
 do {

@@ -606,10 +606,12 @@ test("formula callers stay within their authorized checkout, audit and signed de
   }
 });
 
-test("Slopwake requires only the environment secrets used by each writer", () => {
-  for (const [file, job, keys] of [
-    ["sign-app", "sign", ["APPLE_DEVELOPER_ID_CERTIFICATE_P12_BASE64", "APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD", "APPLE_NOTARY_API_KEY_P8_BASE64"]],
-    ["update-cask", "write", []],
+test("app writers use only their protected environment and scoped signing step", () => {
+  for (const [file, job, keys, environment] of [
+    ["sign-app", "sign", ["APPLE_DEVELOPER_ID_CERTIFICATE_P12_BASE64", "APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD",
+      "APPLE_NOTARY_API_KEY_P8_BASE64", "APPLE_NOTARY_API_KEY_P8", "APPLE_NOTARY_API_KEY_ID", "APPLE_NOTARY_API_ISSUER_ID"],
+      "${{ inputs.environment }}"],
+    ["update-cask", "write", [], "release"],
   ] as const) {
     const source = readFileSync(join(import.meta.dirname, `../.github/workflows/${file}.yml`), "utf8");
     const workflow = load(source);
@@ -618,13 +620,17 @@ test("Slopwake requires only the environment secrets used by each writer", () =>
     assert(trigger && typeof trigger === "object" && "workflow_call" in trigger);
     const call = trigger.workflow_call;
     assert(call && typeof call === "object");
-    assert.deepEqual("secrets" in call ? call.secrets : {}, Object.fromEntries(keys.map(key => [key, { required: true }])));
+    assert(!("secrets" in call));
     assert(workflow.jobs && typeof workflow.jobs === "object");
     for (const [name, value] of Object.entries(workflow.jobs)) {
       const refs = [...JSON.stringify(value).matchAll(/secrets\.(\w+)/g)].map(match => match[1]);
       assert.deepEqual(refs.sort(), name === job ? [...keys].sort() : []);
+      if (refs.length) {
+        const { steps } = value as { steps: { run?: string }[] };
+        assert.deepEqual(steps.filter(step => JSON.stringify(step).includes("secrets.")).map(step => step.run), ["./signer sign"]);
+      }
     }
-    assert.partialDeepStrictEqual(workflow.jobs, { [job]: { environment: { name: "release" } } });
+    assert.partialDeepStrictEqual(workflow.jobs, { [job]: { environment: { name: environment } } });
   }
 });
 
