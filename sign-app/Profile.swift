@@ -4,7 +4,7 @@ struct Profile: Decodable {
     let app: String
     let executable: String
     let identifier: String
-    let architectures: [String]
+    private(set) var architectures: [String]
     let resources: [String]
     let archive: String
     struct Folder: Decodable {
@@ -49,7 +49,8 @@ struct Profile: Decodable {
               workflow.hasSuffix("@refs/heads/main") else {
             throw Failure("Unexpected caller")
         }
-        let profile = try JSONDecoder().decode(Profile.self, from: Data(required("APP_PROFILE").utf8))
+        var profile = try JSONDecoder().decode(Profile.self, from: Data(required("APP_PROFILE").utf8))
+        profile.architectures.sort()
         guard try required("APPLE_TEAM_ID").wholeMatch(of: #/[A-Z0-9]{10}/#) != nil,
               profile.identifier.wholeMatch(of: #/[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+/#) != nil,
               [["arm64"], ["x86_64"], ["arm64", "x86_64"]].contains(profile.architectures),

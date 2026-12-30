@@ -255,7 +255,13 @@ stable version, expected Apple `team`, protected `environment` (default
 }
 ```
 
-List every resource relative to `Contents`. For a ZIP with an outer folder
+When upgrading from the original Slopwake workflow, change the pin and
+caller together. Keep `artifact-id` and `version`, add `team`, `profile` and
+`sha256`, and remove the `secrets` mapping. Confirm the Apple credentials are
+in the protected environment before switching.
+
+List each architecture once, in either order. List every resource relative
+to `Contents`. For a ZIP with an outer folder
 and companion files, add `"folder":{"name":"Download","files":["NOTICE"]}`.
 Nested code and entitlements are unsupported. Keep the profile, team and
 environment fixed in the reviewed caller workflow. Protect that workflow and
