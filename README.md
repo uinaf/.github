@@ -241,7 +241,8 @@ GITHUB_REPOSITORY=uinaf/.github GITHUB_SHA=82afc821f81e1d022a4e71f7eefe702917242
 
 Call [sign-app](.github/workflows/sign-app.yml) from a protected push to `main`.
 The caller uploads only `unsigned.zip` and supplies its artifact ID, ZIP SHA-256,
-stable version and JSON `profile`. For example:
+stable version, expected Apple `team`, protected `environment` (default
+`release`) and JSON `profile`. For example:
 
 ```json
 {
@@ -250,17 +251,17 @@ stable version and JSON `profile`. For example:
   "identifier": "dev.uinaf.dotfiles",
   "architectures": ["arm64"],
   "resources": ["Resources/AppIcon.icns"],
-  "archive": "dotfiles-{version}-macos-arm64.zip",
-  "wrapped": false
+  "archive": "dotfiles-{version}-macos-arm64.zip"
 }
 ```
 
-List every resource relative to `Contents`. A wrapped ZIP has an outer folder
-named after the app with `README.md`, `LICENSE`, `VERSION` and the bundle.
-Nested code and entitlements are unsupported. Review the repository ID,
-workflow, identity and architectures in [Profile.swift](sign-app/Profile.swift)
-before granting another caller access. The signing job reads the caller's
-protected environment directly. Never forward secrets or execute caller code.
+List every resource relative to `Contents`. For a ZIP with an outer folder
+and companion files, add `"folder":{"name":"Download","files":["NOTICE"]}`.
+Nested code and entitlements are unsupported. Keep the profile, team and
+environment fixed in the reviewed caller workflow. Protect that workflow and
+restrict its environment to authorized pushes on `main`. Anyone who controls
+those credentials can sign for the team. The shared workflow grants no access
+to other repositories' credentials. Never forward secrets or execute caller code.
 
 ## Release Slopwake
 

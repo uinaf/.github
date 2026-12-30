@@ -60,7 +60,7 @@ private func secret(_ bytes: Data, at url: URL) throws {
 }
 
 func sign(_ version: String) throws {
-    let team = "54QY62678F"
+    let team = try required("APPLE_TEAM_ID")
     let keyID = try required("APPLE_NOTARY_API_KEY_ID")
     let issuer = try required("APPLE_NOTARY_API_ISSUER_ID")
     guard team.wholeMatch(of: #/[A-Z0-9]{10}/#) != nil,
@@ -83,10 +83,15 @@ func sign(_ version: String) throws {
     try package(submission)
     try withPrivateDirectory { directory in
         let key = directory.appendingPathComponent("AuthKey_\(keyID).p8")
-        if try required("GITHUB_REPOSITORY_ID") == "1247437491" {
-            try secret(Data(required("APPLE_NOTARY_KEY").utf8), at: key)
+        let env = ProcessInfo.processInfo.environment
+        let raw = env["APPLE_NOTARY_API_KEY_P8"] ?? ""
+        guard raw.isEmpty != (env["APPLE_NOTARY_API_KEY_P8_BASE64"] ?? "").isEmpty else {
+            throw Failure("Provide exactly one notary key encoding")
+        }
+        if !raw.isEmpty {
+            try secret(Data((raw + "\n").utf8), at: key)
         } else {
-            try secret(decoded("APPLE_NOTARY_KEY"), at: key)
+            try secret(decoded("APPLE_NOTARY_API_KEY_P8_BASE64"), at: key)
         }
         try run("/usr/bin/openssl", ["pkey", "-in", key.path, "-noout"])
         let auth = ["--key", key.path, "--key-id", keyID, "--issuer", issuer]

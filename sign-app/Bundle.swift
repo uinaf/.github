@@ -10,17 +10,13 @@ func unpack() throws {
     }
 
     guard try digest(archive) == required("UNSIGNED_SHA256") else { throw Failure("Artifact digest mismatch") }
-    let root = profile.path + "/Contents/"
-    let executable = root + "MacOS/" + profile.executable
-    var directories: Set = [profile.path + "/", root, root + "MacOS/", root + "Resources/"]
-    var allowed: Set = [executable, root + "Info.plist"]
-    allowed.formUnion(profile.resources.map { root + $0 })
-    if profile.resources.contains(where: { $0.hasPrefix("Resources/AppIcon.iconset/") }) {
-        directories.insert(root + "Resources/AppIcon.iconset/")
-    }
-    if profile.wrapped {
-        directories.insert(profile.prefix)
-        allowed.formUnion(["README.md", "LICENSE", "VERSION"].map { profile.prefix + $0 })
+    let executable = profile.path + "/Contents/MacOS/" + profile.executable
+    let allowed = profile.files
+    var directories = Set<String>()
+    for path in allowed {
+        for slash in path.indices where path[slash] == "/" {
+            directories.insert(String(path[...slash]))
+        }
     }
     let metadata = Set(allowed.union(directories).map { path in
         let url = URL(fileURLWithPath: path)
@@ -62,6 +58,11 @@ func unpack() throws {
         guard let size = sizes[path], size > 0 else { throw Failure("Empty resource") }
         let data = try run("/usr/bin/unzip", ["-p", archive, path], limit: size)
         guard data.count == size else { throw Failure("Truncated resource") }
+        if path != executable {
+            let magic = data.prefix(4).map { String(format: "%02x", $0) }.joined()
+            guard !["feedface", "feedfacf", "cefaedfe", "cffaedfe", "cafebabe", "cafebabf",
+                    "bebafeca", "bfbafeca"].contains(magic) else { throw Failure("Unexpected nested code") }
+        }
         let target = "stage/" + path
         try data.write(to: URL(fileURLWithPath: target), options: .withoutOverwriting)
         if path == executable {

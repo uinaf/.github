@@ -610,7 +610,7 @@ test("app writers use only their protected environment and scoped signing step",
   for (const [file, job, keys, environment] of [
     ["sign-app", "sign", ["APPLE_DEVELOPER_ID_CERTIFICATE_P12_BASE64", "APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD",
       "APPLE_NOTARY_API_KEY_P8_BASE64", "APPLE_NOTARY_API_KEY_P8", "APPLE_NOTARY_API_KEY_ID", "APPLE_NOTARY_API_ISSUER_ID"],
-      "${{ github.repository_id == '1235808393' && 'dotfiles-signing' || 'release' }}"],
+      "${{ inputs.environment }}"],
     ["update-cask", "write", [], "release"],
   ] as const) {
     const source = readFileSync(join(import.meta.dirname, `../.github/workflows/${file}.yml`), "utf8");

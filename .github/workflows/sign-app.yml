@@ -3,6 +3,14 @@ name: Sign a macOS app
 on:
   workflow_call:
     inputs:
+      environment:
+        description: Protected signing environment in the calling repository
+        type: string
+        default: release
+      team:
+        description: Expected Apple Developer Team ID
+        required: true
+        type: string
       profile:
         description: JSON app layout and archive naming policy
         required: true
@@ -28,14 +36,11 @@ permissions: {}
 
 jobs:
   sign:
-    if: >-
-      github.event_name == 'push' &&
-      github.ref == 'refs/heads/main' &&
-      contains(fromJSON('["1330848886","1235808393","1247437491"]'), github.repository_id)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: macos-26
     timeout-minutes: 120
     environment:
-      name: ${{ github.repository_id == '1235808393' && 'dotfiles-signing' || 'release' }}
+      name: ${{ inputs.environment }}
       deployment: false
     permissions:
       contents: read
@@ -46,6 +51,7 @@ jobs:
       ARTIFACT_ID: ${{ inputs.artifact-id }}
       RELEASE_VERSION: ${{ inputs.version }}
       APP_PROFILE: ${{ inputs.profile }}
+      APPLE_TEAM_ID: ${{ inputs.team }}
       UNSIGNED_SHA256: ${{ inputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -69,7 +75,8 @@ jobs:
         env:
           APPLE_DEVELOPER_ID_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_DEVELOPER_ID_CERTIFICATE_P12_BASE64 }}
           APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD }}
-          APPLE_NOTARY_KEY: ${{ github.repository_id == '1247437491' && secrets.APPLE_NOTARY_API_KEY_P8 || secrets.APPLE_NOTARY_API_KEY_P8_BASE64 }}
+          APPLE_NOTARY_API_KEY_P8: ${{ secrets.APPLE_NOTARY_API_KEY_P8 }}
+          APPLE_NOTARY_API_KEY_P8_BASE64: ${{ secrets.APPLE_NOTARY_API_KEY_P8_BASE64 }}
           APPLE_NOTARY_API_KEY_ID: ${{ vars.APPLE_NOTARY_API_KEY_ID || secrets.APPLE_NOTARY_API_KEY_ID }}
           APPLE_NOTARY_API_ISSUER_ID: ${{ vars.APPLE_NOTARY_API_ISSUER_ID || secrets.APPLE_NOTARY_API_ISSUER_ID }}
       - if: always() && steps.sign.outcome != 'skipped'
