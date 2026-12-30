@@ -620,7 +620,8 @@ test("app writers use only their protected environment and scoped signing step",
     assert(trigger && typeof trigger === "object" && "workflow_call" in trigger);
     const call = trigger.workflow_call;
     assert(call && typeof call === "object");
-    assert(!("secrets" in call));
+    const declared = Object.fromEntries(keys.map(key => [key, { required: key.startsWith("APPLE_DEVELOPER_ID_") }]));
+    assert.deepEqual("secrets" in call ? call.secrets : {}, declared);
     assert(workflow.jobs && typeof workflow.jobs === "object");
     for (const [name, value] of Object.entries(workflow.jobs)) {
       const refs = [...JSON.stringify(value).matchAll(/secrets\.(\w+)/g)].map(match => match[1]);
