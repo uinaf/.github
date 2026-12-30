@@ -257,8 +257,10 @@ stable version, expected Apple `team`, protected `environment` (default
 
 When upgrading from the original Slopwake workflow, change the pin and
 caller together. Keep `artifact-id` and `version`, add `team`, `profile` and
-`sha256`, and remove the `secrets` mapping. Confirm the Apple credentials are
-in the protected environment before switching.
+`sha256`, and keep the named `secrets` mapping. GitHub requires that mapping
+at each workflow call, including for environment secrets. Map the Developer ID
+certificate and password, plus exactly one raw or base64 notary key. Map
+the key ID and issuer ID as secrets if they are not environment variables.
 
 List each architecture once, in either order. List every resource relative
 to `Contents`. For a ZIP with an outer folder
@@ -267,7 +269,8 @@ Nested code and entitlements are unsupported. Keep the profile, team and
 environment fixed in the reviewed caller workflow. Protect that workflow and
 restrict its environment to authorized pushes on `main`. Anyone who controls
 those credentials can sign for the team. The shared workflow grants no access
-to other repositories' credentials. Never forward secrets or execute caller code.
+to other repositories' credentials. Never use `secrets: inherit` or execute
+caller code in the signing job.
 
 ## Release Slopwake
 
