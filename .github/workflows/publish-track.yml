@@ -38,7 +38,7 @@ jobs:
       plan: ${{ steps.prepare.outputs.plan_digest }}
       id: ${{ steps.upload.outputs.artifact-id }}
     env: &policy
-      POLICY: sha256:ab41beefb6baf788ef842639b0b6b229db4578c4a5628bd529c2137929a86e04
+      POLICY: sha256:8032f8ed1c50bc5db3c02e12d308fa0420ed6b5a844fb27d74579ff24df5bdff
       BINDING: ${{ inputs.binding }}
     steps:
       - &tools
