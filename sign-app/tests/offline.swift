@@ -66,6 +66,7 @@ func duplicateEntry() throws {
 }
 
 func prepare(_ name: String, reject: String? = nil, duplicate: Bool = false,
+             changing: [String: String] = [:],
              mutate: () throws -> Void = {}) throws {
     print("prepare: \(name)")
     try files.copyItem(atPath: "original", toPath: "slopwake.app")
@@ -73,7 +74,7 @@ func prepare(_ name: String, reject: String? = nil, duplicate: Bool = false,
     try mutate()
     try run("/usr/bin/ditto", ["-c", "-k", "--keepParent", "slopwake.app", archive])
     if duplicate { try duplicateEntry() }
-    try run(signer, ["prepare"], reject: reject)
+    try run(signer, ["prepare"], changing: changing, reject: reject)
     if reject == nil {
         let paths = try files.subpathsOfDirectory(atPath: "slopwake.app")
         guard try Set(files.subpathsOfDirectory(atPath: "stage/slopwake.app")) == Set(paths) else {
@@ -133,6 +134,14 @@ func test() throws {
     }
     try files.moveItem(atPath: "slopwake.app", toPath: "original")
     try prepare("universal")
+    let reversed = caller["APP_PROFILE"]!.replacingOccurrences(
+        of: #""arm64","x86_64""#, with: #""x86_64","arm64""#)
+    guard reversed != caller["APP_PROFILE"] else { throw Failure(reason: "Expected two slices") }
+    try prepare("universal, Intel first", changing: ["APP_PROFILE": reversed])
+    for invalid in ["[]", #"["arm64","arm64"]"#, #"["x86_64","arm64","x86_64"]"#] {
+        let profile = reversed.replacingOccurrences(of: #"["x86_64","arm64"]"#, with: invalid)
+        try run(signer, ["inputs"], changing: ["APP_PROFILE": profile], reject: "Unexpected app profile")
+    }
     let invalidPath = "Unexpected ZIP path"
     try prepare("link", reject: invalidPath) {
         try files.removeItem(atPath: contents + "PkgInfo")
