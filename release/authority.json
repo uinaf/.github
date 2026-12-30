@@ -16,6 +16,20 @@
       "path": ""
     },
     {
+      "repo": "putdotio/.github",
+      "repositoryId": 1381408098,
+      "track": "stable",
+      "workflow": "release.yml",
+      "event": "push",
+      "signer": "",
+      "operation": "empty",
+      "package": "",
+      "destination": "",
+      "target": "",
+      "targetId": 0,
+      "path": ""
+    },
+    {
       "repo": "uinaf/git-ship",
       "repositoryId": 1504674175,
       "track": "stable",
