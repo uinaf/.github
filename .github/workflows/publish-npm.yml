@@ -126,7 +126,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - &install
-        uses: uinaf/wax/setup/pinned@d49a4f3424b4e2ee7e0447d07a6b980ad5bbd1b6 # Wax 1.7.0
+        uses: uinaf/wax/setup/pinned@1fea721284ba0ed5f5e8a681c15f1462508babd8 # Wax 1.7.0
       - id: plan
         if: inputs.track-policy == '' && inputs.policy == ''
         run: wax plan-track stable project

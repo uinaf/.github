@@ -53,7 +53,7 @@ jobs:
           sparse-checkout: release
           persist-credentials: false
       - &wax
-        uses: uinaf/wax/setup/pinned@d49a4f3424b4e2ee7e0447d07a6b980ad5bbd1b6 # Wax 1.7.0
+        uses: uinaf/wax/setup/pinned@1fea721284ba0ed5f5e8a681c15f1462508babd8 # Wax 1.7.0
       - name: Check the original plan artifact ID
         run: test "$NOTES_ID" -gt 0
         env:

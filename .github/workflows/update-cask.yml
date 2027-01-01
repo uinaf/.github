@@ -67,7 +67,7 @@ jobs:
           ref: ${{ job.workflow_sha }}
           persist-credentials: false
       - &wax
-        uses: uinaf/wax/setup/pinned@d49a4f3424b4e2ee7e0447d07a6b980ad5bbd1b6 # Wax 1.7.0
+        uses: uinaf/wax/setup/pinned@1fea721284ba0ed5f5e8a681c15f1462508babd8 # Wax 1.7.0
       - run: node scripts/cask.ts check
         env:
           EXPECTED_POLICY: ${{ inputs.policy }}
