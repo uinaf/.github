@@ -90,7 +90,8 @@ as `binding`, and the tested artifact’s
 finalization. Retry failed jobs in the original run to reuse those bytes.
 
 For Homebrew, pass `policy`, `notes-id`, the same inspected `binding` and `version` to
-`update-formula.yml` after the same `publish` job. External owners set
+`update-formula.yml` after the same `publish` job. For an app, call
+[`update-cask.yml`](#update-an-app-cask). External owners set
 `HOMEBREW_CLIENT_ID` in the caller's `release` environment for an App with
 Contents write, installed only on their `homebrew-tap`. Organizations use
 federation. GitHub doesn't offer it to personal accounts, so they store
@@ -213,6 +214,19 @@ history before staging a change. If the formula changed since audit, compare
 the signed commit and the original proposal before proceeding. Never force
 a push. A newer release or formula ends the update.
 
+## Update an app cask
+
+Call [update-cask.yml](.github/workflows/update-cask.yml) after inspection with
+the signed ZIP's `artifact-id`, plus the same inputs, App and key setup as a
+formula. New callers outside `uinaf` need no changes here. They need a `cask`
+grant for `Casks/<repository>.rb` and one signed ZIP on the stable track.
+Grant `actions: read`, `contents: read`, `attestations: read` and `id-token: write`.
+
+After the update, the workflow installs the app from the tap. It runs the
+caller's `smoke` script with the app's path and the version, then uninstalls it.
+`smoke` defaults to `scripts/smoke-installed-app.sh`. Set `zapped` to a path
+under `HOME` that the uninstall must remove.
+
 ## Recover a workflow release
 
 For a configured release, retain the original `binding.json`, `notes.md`
@@ -284,7 +298,8 @@ push to `main` from `release.yml`. Build `unsigned.zip` with
 
 Grant `update-cask`
 `actions: read`, `contents: read`, `attestations: read` and `id-token: write`.
-Use the same federation setup as the CLI formula writer.
+Use the same federation setup as the CLI formula writer. Set `zapped` to
+`Library/Preferences/dev.uinaf.slopwake.plist`.
 
 Pass the signed artifact ID through installation, attestation and publication.
 After inspection, call [update-cask](.github/workflows/update-cask.yml) with

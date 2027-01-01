@@ -272,9 +272,14 @@ test("external tracks bind each delivery to the caller, policy, tap and formula"
   assert.throws(() => trackPolicy({ ...env, EXPECTED_POLICY: "" }, read(publish)));
   assert.throws(() => trackPolicy(env, read(publish, publish)));
   assert.throws(() => trackPolicy({ ...env, GITHUB_REPOSITORY: "example/.github" }, read(publish)));
-  for (const change of [{ repositoryId: 43 }, { signer: "other" }, { target: "peer/homebrew-tap" }, { path: "Formula/peer.rb" }]) {
-    assert.throws(() => trackPolicy(env, read(publish, { ...formula, ...change })));
-  }
+  const cask = { ...formula, operation: "cask", path: "Casks/mill.rb" };
+  assert.equal(trackPolicy(env, read(publish, cask)).targetId, "24");
+  assert.equal(trackPolicy(env, read(publish, formula, cask)).targetId, "24");
+  assert.throws(() => trackPolicy(env, read(publish, formula, { ...cask, targetId: 25 })));
+  for (const grant of [formula, cask])
+    for (const change of [{ repositoryId: 43 }, { signer: "other" }, { target: "peer/homebrew-tap" }, { path: "Formula/peer.rb" },
+      { path: grant === cask ? formula.path : cask.path }, { targetId: 0 }])
+      assert.throws(() => trackPolicy(env, read(publish, { ...grant, ...change })));
   const live = formulaPolicy(...(["update", "review"] as const).map(name =>
     readFileSync(join(import.meta.dirname, `../.github/workflows/${name}-formula.yml`), "utf8")) as [string, string]);
   const caller = { repository: repo, repository_id: "42", event_name: "push", ref: "refs/heads/main", workflow_ref: env.GITHUB_WORKFLOW_REF };
@@ -389,10 +394,13 @@ test("cask staging restores the planner and only pushes a changed, audited propo
   const { prepare, write } = workflow.jobs;
   const pin = `sha256:${createHash("sha256").update(readFileSync(join(import.meta.dirname, "authority.json"))).digest("hex")}`;
   assert.match(prepare.if, /github.repository_id == '1330848886'/);
-  assert.match(write.if, /needs.prepare.outputs.destination == 'uinaf\/homebrew-tap'/);
+  assert.match(prepare.if, /github.repository_owner != 'uinaf' && inputs.policy != ''/);
+  assert.match(write.if, /needs.prepare.outputs.destination == format\('\{0\}\/homebrew-tap', github.repository_owner\)/);
+  assert.match(write.if, /github.repository_owner == 'uinaf' \|\| needs.prepare.outputs.target-id != ''/);
   for (const job of [prepare, write]) {
     assert.deepEqual(job.env, {
-      POLICY: pin, BINDING: "${{ inputs.binding }}", VERSION: "${{ inputs.version }}", TAP_REPOSITORY: "uinaf/homebrew-tap",
+      POLICY: pin, BINDING: "${{ inputs.binding }}", VERSION: "${{ inputs.version }}",
+      ...(job === write && { TAP_REPOSITORY: "${{ needs.prepare.outputs.destination }}", TAP_ID: "${{ needs.prepare.outputs.target-id }}" }),
     });
     const steps = job.steps;
     const notes = steps.findIndex(s => s.with?.path === "payload");
@@ -400,13 +408,13 @@ test("cask staging restores the planner and only pushes a changed, audited propo
     assert.deepEqual(steps[notes].with, { "artifact-ids": "${{ inputs.notes-id }}", path: "payload", "merge-multiple": true });
   }
   assert.deepEqual(prepare.steps.map(s => s.run).filter(cmd => cmd?.startsWith("node ")),
-    ["node scripts/cask.ts check", "node scripts/wax.ts cask route", "node scripts/cask.ts verify-signed", "node scripts/wax.ts cask prepare"]);
+    ["node scripts/cask.ts check", "node release/track-policy.ts", "node scripts/wax.ts cask route", "node scripts/cask.ts verify-signed", "node scripts/wax.ts cask prepare"]);
   const [stage, , , push, , readback] = write.steps.slice(-7);
   assert.equal(stage.run, "node scripts/wax.ts cask stage");
   assert.equal(stage.env.ORIGINAL, "${{ needs.prepare.outputs.original }}");
   assert.equal(stage.env.PROPOSAL, "${{ needs.prepare.outputs.proposal }}");
   assert.equal(push.if, "steps.stage.outputs.state == 'changed'");
-  assert.equal(push.with.repository, "uinaf/homebrew-tap");
+  assert.equal(push.with.repository, "${{ needs.prepare.outputs.destination }}");
   assert.equal(readback.if, push.if);
   assert.equal(readback.run, "node scripts/wax.ts cask readback");
   assert.equal(readback.env.BASE, "${{ steps.stage.outputs.base }}");
@@ -611,7 +619,7 @@ test("app writers use only their protected environment and scoped signing step",
     ["sign-app", "sign", ["APPLE_DEVELOPER_ID_CERTIFICATE_P12_BASE64", "APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD",
       "APPLE_NOTARY_API_KEY_P8_BASE64", "APPLE_NOTARY_API_KEY_P8", "APPLE_NOTARY_API_KEY_ID", "APPLE_NOTARY_API_ISSUER_ID"],
       "${{ inputs.environment }}"],
-    ["update-cask", "write", [], "release"],
+    ["update-cask", "write", ["HOMEBREW_APP_PRIVATE_KEY"], "release"],
   ] as const) {
     const source = readFileSync(join(import.meta.dirname, `../.github/workflows/${file}.yml`), "utf8");
     const workflow = load(source);
@@ -621,31 +629,33 @@ test("app writers use only their protected environment and scoped signing step",
     const call = trigger.workflow_call;
     assert(call && typeof call === "object");
     const declared = Object.fromEntries(keys.map(key => [key, { required: key.startsWith("APPLE_DEVELOPER_ID_") }]));
-    assert.deepEqual("secrets" in call ? call.secrets : {}, declared);
+    const secrets = ("secrets" in call ? call.secrets : {}) as Record<string, { required: boolean }>;
+    assert.deepEqual(Object.fromEntries(Object.entries(secrets).map(([key, { required }]) => [key, { required }])), declared);
     assert(workflow.jobs && typeof workflow.jobs === "object");
     for (const [name, value] of Object.entries(workflow.jobs)) {
       const refs = [...JSON.stringify(value).matchAll(/secrets\.(\w+)/g)].map(match => match[1]);
       assert.deepEqual(refs.sort(), name === job ? [...keys].sort() : []);
       if (refs.length) {
         const { steps } = value as { steps: { run?: string }[] };
-        assert.deepEqual(steps.filter(step => JSON.stringify(step).includes("secrets.")).map(step => step.run), ["./signer sign"]);
+        assert.deepEqual(steps.filter(step => JSON.stringify(step).includes("secrets.")).map(step => step.run ?? (step as { id?: string }).id),
+          [file === "sign-app" ? "./signer sign" : "token"]);
       }
     }
     assert.partialDeepStrictEqual(workflow.jobs, { [job]: { environment: { name: environment } } });
   }
 });
 
-test("only release writers get a tap-scoped token after staging, and only external formulas may use a key", () => {
+test("only release writers get a tap-scoped token after staging, and only external owners may use a key", () => {
   for (const kind of ["formula", "cask"]) {
     const source = readFileSync(join(import.meta.dirname, `../.github/workflows/update-${kind}.yml`), "utf8");
     const workflow = load(source) as { on: { workflow_call: { secrets?: Record<string, { required: boolean }> } }; jobs: Record<string, {
       permissions: Record<string, string>; steps: { id: string; if: string; uses: string; run: string; with: Record<string, string>; env: Record<string, string> }[];
     }> };
-    const key = kind === "cask" ? "" : "${{ github.repository_owner != 'uinaf' && secrets.HOMEBREW_APP_PRIVATE_KEY || '' }}";
+    const key = "${{ github.repository_owner != 'uinaf' && secrets.HOMEBREW_APP_PRIVATE_KEY || '' }}";
     const { secrets = {} } = workflow.on.workflow_call;
-    assert.deepEqual(Object.keys(secrets), key ? ["HOMEBREW_APP_PRIVATE_KEY"] : []);
-    if (key) assert.equal(secrets.HOMEBREW_APP_PRIVATE_KEY.required, false);
-    assert.equal(source.split("secrets.").length - 1, key ? 1 : 0);
+    assert.deepEqual(Object.keys(secrets), ["HOMEBREW_APP_PRIVATE_KEY"]);
+    assert.equal(secrets.HOMEBREW_APP_PRIVATE_KEY.required, false);
+    assert.equal(source.split("secrets.").length - 1, 1);
     for (const [name, job] of Object.entries(workflow.jobs))
       assert.equal(job.permissions["id-token"], name === "write" ? "write" : undefined);
     const [stage, token, candidate, push, promote, readback, cleanup] = workflow.jobs.write.steps.slice(-7);
@@ -656,9 +666,8 @@ test("only release writers get a tap-scoped token after staging, and only extern
       assert.equal(step.if, "steps.stage.outputs.state == 'changed'");
     assert.match(token.uses, /^actions\/create-github-app-token@[a-f0-9]{40}$/);
     assert.deepEqual(token.with, {
-      "client-id": kind === "cask" ? "${{ vars.UINAF_HOMEBREW_CLIENT_ID }}"
-        : "${{ github.repository_owner == 'uinaf' && vars.UINAF_HOMEBREW_CLIENT_ID || vars.HOMEBREW_CLIENT_ID }}",
-      "private-key": key, owner: kind === "cask" ? "uinaf" : "${{ github.repository_owner }}",
+      "client-id": "${{ github.repository_owner == 'uinaf' && vars.UINAF_HOMEBREW_CLIENT_ID || vars.HOMEBREW_CLIENT_ID }}",
+      "private-key": key, owner: "${{ github.repository_owner }}",
       repositories: kind === "cask" ? "homebrew-tap"
         : "${{ needs.prepare.outputs.destination == 'uinaf/homebrew-wax-canary' && 'homebrew-wax-canary' || 'homebrew-tap' }}",
       "permission-contents": "write",

@@ -134,7 +134,6 @@ if (import.meta.main && process.argv[2] === "install-preview") {
         const { POLICY, BINDING } = process.env;
         assert(POLICY && BINDING);
         for (const file of ["notes.md", "binding.json"]) copyFileSync(join("payload", file), file);
-        if (process.argv[2] === "cask") copyFileSync("release/authority.json", "authority.json");
         execFileSync("wax", [process.argv[2], process.argv[3], POLICY, BINDING], { stdio: "inherit", timeout: 480_000 });
       } else if (process.argv[3] === "reject-peer") {
         const remote = execFileSync("git", ["-C", "homebrew-tap", "remote", "get-url", "origin"], { encoding: "utf8" }).trim();
