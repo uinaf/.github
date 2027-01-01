@@ -206,6 +206,24 @@ async function checkVitePlus(preset) {
   ]) {
     assert.equal((await rule(name)).datasource, "npm", `${name} must remain independent`);
   }
+  for (const packageName of vitePlusCore) {
+    const applied = await applyPackageRules({
+      ...config,
+      packageRules: [
+        ...config.packageRules,
+        // Renovate appends a rule like this for each advisory.
+        { matchDatasources: ["npm"], matchPackageNames: [packageName], isVulnerabilityAlert: true, force: config.vulnerabilityAlerts },
+      ],
+      repository: "uinaf/.github",
+      manager: "npm",
+      datasource: "npm",
+      packageName,
+      depName: packageName,
+    });
+    assert.equal(applied.isVulnerabilityAlert, true, `${packageName} security update`);
+    assert.deepEqual(applied.force.schedule, [], `${packageName} security schedule`);
+    assert.equal(applied.followTag, "latest");
+  }
   const directory = await mkdtemp(join(tmpdir(), "vite-plus-mapping-"));
   const previousLocalDir = GlobalConfig.get("localDir");
   GlobalConfig.set({ localDir: directory });
@@ -227,8 +245,6 @@ async function checkVitePlus(preset) {
     await writeFile(path, JSON.stringify(manifest));
     const source = new CustomDatasource();
     for (const [name, expected] of [
-      ["vite-plus", "2.0.0"],
-      ["@voidzero-dev/vite-plus-core", "2.0.0"],
       ["vitest", "6.0.0"],
       ["@vitest/coverage-v8", "6.0.0"],
       ["@vitest/coverage-istanbul", "6.0.0"],
