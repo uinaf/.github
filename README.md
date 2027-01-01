@@ -197,7 +197,10 @@ jobs:
 
 A run on another branch or on a tag fails. A run with nothing to release
 succeeds and says so in a notice. Serialize the whole workflow, so that a
-second run is planned after the first one.
+second run is planned after the first one. With an
+[approval job](#wait-for-approval-before-a-release), do not: a waiting run
+would block its replacement. Wax then refuses a second run that was planned
+before the first one released. Start a new run.
 
 ## Update a CLI formula
 
