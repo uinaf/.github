@@ -7,6 +7,7 @@ const RETRY_DELAYS_MS = [500, 1000];
 // 50 packages, 3 attempts and two retries fit in 15 minutes, below the 20 minute job timeout.
 const TOTAL_LIMIT_MS = 15 * 60 * 1000;
 const MAX_MESSAGE = 160;
+const MAX_TOKEN = 16384;
 
 type Outcome = { ok: true } | { ok: false; reason: string };
 
@@ -58,11 +59,11 @@ export async function checkTrustedPublishers(options: CheckOptions = {}): Promis
   const secrets = new Set<string>();
 
   function printableSecret(value: unknown): value is string {
-    return typeof value === "string" && value.length > 0 && value.length <= 4096 && /^[\x21-\x7e]+$/.test(value);
+    return typeof value === "string" && value.length > 0 && value.length <= MAX_TOKEN && /^[\x21-\x7e]+$/.test(value);
   }
 
   function rememberSecret(value: string) {
-    if (value.length <= 4096) secrets.add(value);
+    if (value.length <= MAX_TOKEN) secrets.add(value);
   }
 
   function addSecret(value: string) {
@@ -209,7 +210,8 @@ export async function checkTrustedPublishers(options: CheckOptions = {}): Promis
       } catch {
         text = undefined;
       }
-      if (response.status === 201) {
+      // npm documents 201, but its own client accepts every success status.
+      if (response.ok) {
         let json: unknown;
         try {
           json = JSON.parse(text ?? "");
@@ -231,9 +233,6 @@ export async function checkTrustedPublishers(options: CheckOptions = {}): Promis
         Reflect.deleteProperty(json, "token");
         text = undefined;
         return { ok: true };
-      }
-      if (response.status >= 200 && response.status < 300) {
-        return { ok: false, reason: `npm token exchange returned unexpected HTTP ${response.status}` };
       }
       let message: string | undefined;
       if (text !== undefined) {

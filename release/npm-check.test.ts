@@ -164,6 +164,15 @@ test("checks every package with npm's audience, endpoint and request", async (t)
   assert.equal(existsSync(result.summaryFile), false);
 });
 
+test("accepts every success status with a token, like npm's own client", async (t) => {
+  const token = "n".repeat(8000);
+  const result = await harness(t, { exchange: () => json(200, { token }) });
+  assert.equal(result.status, 0, result.stderr);
+  const empty = await harness(t, { exchange: () => json(200, {}) });
+  assert.equal(empty.status, 1);
+  assert.match(empty.stderr, /no token/);
+});
+
 test("reports every missing package and tests the rest", async (t) => {
   const result = await harness(t, {
     exchange: name => name === PACKAGES[0]
