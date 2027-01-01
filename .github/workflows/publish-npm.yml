@@ -197,8 +197,8 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - *node
       - *tools
+      - *node
       - *install
       - *authority
       - *payload
