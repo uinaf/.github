@@ -283,27 +283,29 @@ export async function checkTrustedPublishers(options: CheckOptions = {}): Promis
   }
   const names = parsed as string[];
 
-  const id = await getIdToken();
-  if (!id.ok) {
-    writeError(`${id.reason}\nNo tag was created and nothing was uploaded.\n`);
-    return 1;
-  }
-  addSecret(id.token);
-  const idToken = id.token;
   const failures: { name: string; reason: string }[] = [];
-  for (const name of names) {
-    const result = await exchange(name, idToken);
+  let stopped: { reason: string; names: string[] } | undefined;
+  for (const [index, name] of names.entries()) {
+    // GitHub ID tokens expire after minutes, so each package gets its own, as in npm's client.
+    const id = deadline - now() > 0 ? await getIdToken() : { ok: false as const, reason: "Total time limit reached" };
+    if (!id.ok) {
+      stopped = { reason: id.reason, names: names.slice(index) };
+      break;
+    }
+    addSecret(id.token);
+    const result = await exchange(name, id.token);
     if (!result.ok) failures.push({ name, reason: result.reason });
   }
-  if (failures.length === 0) {
+  if (failures.length === 0 && !stopped) {
     write(`Trusted publisher check passed for ${names.length} package${names.length === 1 ? "" : "s"}.\n`);
     return 0;
   }
-  writeError(`Trusted publisher check failed for ${failures.length} of ${names.length} package${names.length === 1 ? "" : "s"}:\n`);
+  if (failures.length > 0) writeError(`Trusted publisher check failed for ${failures.length} of ${names.length} package${names.length === 1 ? "" : "s"}:\n`);
   for (const failure of failures) {
     writeError(`- ${failure.name}: ${redact(failure.reason)}\n`);
     writeError("  Check the trusted publisher on npmjs.com: the package exists, organization or user and repository, workflow filename, environment release, and that direct publishing (npm publish) is allowed. A new trusted publisher expires after 2 days without a successful publish.\n");
   }
+  if (stopped) writeError(`${redact(stopped.reason)}\nNot checked: ${stopped.names.join(", ")}\n`);
   writeError("No tag was created and nothing was uploaded.\n");
   return 1;
 }

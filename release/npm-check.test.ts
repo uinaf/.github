@@ -146,8 +146,7 @@ function exchangeRequests(requests: RequestRecord[]) {
 test("checks every package with npm's audience, endpoint and request", async (t) => {
   const result = await harness(t);
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(result.requests.length, 4);
-  assert.equal(result.requests[0].kind, "id");
+  assert.deepEqual(result.requests.map(request => request.kind), ["id", "exchange", "id", "exchange", "id", "exchange"]);
   assert.deepEqual(exchangeRequests(result.requests).map(request => request.name), PACKAGES);
   assert.deepEqual(exchangeRequests(result.requests).map(request => request.url), [
     "https://registry.npmjs.org/-/npm/v1/oidc/token/exchange/package/@grove%2ffern",
@@ -334,6 +333,36 @@ test("times out each request and retries the timeout", async (t) => {
   assertNoSecrets(result);
 });
 
+test("a slow check never sends an expired GitHub ID token", async (t) => {
+  let clock = 0;
+  let issued = 0;
+  const result = await harness(t, {
+    now: () => clock,
+    id: () => {
+      issued = clock;
+      return json(200, { value: ID_TOKEN });
+    },
+    exchange: () => {
+      if (clock - issued > 5 * 60 * 1000) return json(401, { message: "expired" });
+      clock += 200 * 1000;
+      return json(201, { token: NPM_TOKEN });
+    },
+  });
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test("reports refused packages and the unchecked rest when GitHub stops giving ID tokens", async (t) => {
+  let ids = 0;
+  const result = await harness(t, {
+    id: () => ++ids === 1 ? json(200, { value: ID_TOKEN }) : json(403, {}),
+    exchange: () => json(404, { message: "package not found" }),
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /- @grove\/fern: npm refused \(HTTP 404\): package not found/);
+  assert.match(result.stderr, /GitHub ID token request failed \(HTTP 403\)\nNot checked: @grove\/fern-kit, moss\n/);
+  assertNoSecrets(result);
+});
+
 test("stops before the total time limit", async (t) => {
   let clock = 0;
   const result = await harness(t, {
@@ -349,8 +378,7 @@ test("stops before the total time limit", async (t) => {
   });
   assert.equal(result.status, 1);
   assert.deepEqual(exchangeRequests(result.requests).map(request => request.name), [PACKAGES[0]]);
-  assert.match(result.stderr, /- @grove\/fern-kit: npm token exchange failed; total time limit reached/);
-  assert.match(result.stderr, /- moss: npm token exchange failed; total time limit reached/);
+  assert.match(result.stderr, /Total time limit reached\nNot checked: @grove\/fern-kit, moss\n/);
   assertNoSecrets(result);
 });
 
