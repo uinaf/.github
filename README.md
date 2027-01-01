@@ -501,6 +501,8 @@ Call [approve-release.yml](.github/workflows/approve-release.yml) between the
 plan and the publisher. Turn on **Required reviewers** for the approval
 environment. The workflow fails when the environment has no required reviewer.
 GitHub creates a missing environment without protection.
+Turn off **Allow administrators to bypass configured protection rules** if
+administrators must wait as well.
 
 Use a different environment from `release`. npm trusted publishing uses
 `release`. GitHub asks for approval again in every job that uses a protected
@@ -523,31 +525,29 @@ jobs:
   approve:
     needs: plan
     if: needs.plan.outputs.version != ''
-    permissions: {}
+    permissions:
+      actions: read
+      contents: read
     uses: uinaf/.github/.github/workflows/approve-release.yml@<sha>
     with:
       environment: release-approval
       version: ${{ needs.plan.outputs.version }}
       notes-id: ${{ needs.plan.outputs.notes-id }}
 
-  release:
+  publish:
     needs: [plan, approve]
-    if: needs.plan.outputs.version != ''
     permissions:
+      actions: read
+      attestations: read
       contents: write
-      id-token: write
-    uses: uinaf/.github/.github/workflows/publish-npm.yml@<sha>
+    uses: uinaf/.github/.github/workflows/publish-track.yml@<sha>
     with:
-      track-policy: ${{ needs.plan.outputs.policy }}
       notes-id: ${{ needs.plan.outputs.notes-id }}
-      version: ${{ needs.plan.outputs.version }}
-      previous: ${{ needs.plan.outputs.previous }}
-      notes-digest: ${{ needs.plan.outputs.notes-digest }}
       binding: ${{ needs.plan.outputs.binding }}
 ```
 
-Pass the tested archive inputs (`package-id` and `digest`) as described in
-[Release an npm package](#release-an-npm-package).
+This example publishes a release without archives. With archives, pass
+`artifact-id` too, as in [Publish CLI archives](#publish-cli-archives).
 
 ## Sign a macOS binary
 
