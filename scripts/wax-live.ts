@@ -74,31 +74,43 @@ try {
     DIGEST: "1cde23a3cadcbe561cfed8e5b607d4629210f95442b0856ef2e0fd50a8b3ded623b8f18f035610ca2a86a7378333f36630206d1632cc5cc37a02eecc2885babd",
   };
   const archive = join(payload, "package.tgz");
-  async function download(name: string, version: string, digest: string) {
+  async function download(name: string, version: string, digest?: string) {
     const response = await fetch(`https://registry.npmjs.org/@uinaf/${name}/-/${name}-${version}.tgz`,
       { signal: AbortSignal.timeout(60_000) });
     assert(response.ok, `npm archive: ${response.status}`);
     const bytes = await response.bytes();
-    assert.equal(createHash("sha512").update(bytes).digest("hex"), digest);
+    const actual = createHash("sha512").update(bytes).digest("hex");
+    if (digest) assert.equal(actual, digest);
     writeFileSync(archive, bytes);
+    return actual;
   }
   await download("oxlint-config", superseded.VERSION, superseded.DIGEST);
   check(["decide-npm"], superseded, false);
   check(["inspect-npm"], superseded, false);
 
-  // Wax requires the current npm dist-tag. Advance this fixture with the canary.
+  // Wax requires the newest npm version, so read the canary's last release from GitHub.
+  // The provenance on npm must then name the same commit and the same workflow commit.
+  const canary = "uinaf/wax-canary-npm";
+  function api(path: string, ...options: string[]) {
+    return execFileSync("gh", ["api", `repos/${canary}/${path}`, ...options], { encoding: "utf8", timeout: 30_000 });
+  }
+  const [newest, previous]: string[] = JSON.parse(api("releases", "--jq", "[.[] | select(.immutable) | .tag_name]"));
+  assert(newest && previous);
+  const caller = api(`contents/.github/workflows/release.yml?ref=${newest}`, "-H", "Accept: application/vnd.github.raw+json");
+  const signer = caller.match(/publish-npm\.yml@([0-9a-f]{40})/)?.[1];
+  assert(signer, `${newest} has no pinned publish-npm.yml`);
   const npm = {
     ...source,
     GITHUB_EVENT_NAME: "push",
     GITHUB_OUTPUT: join(cwd, "canary-decision"),
-    GITHUB_REPOSITORY: "uinaf/wax-canary-npm",
-    GITHUB_SHA: "3b22998e9f47879191624ca0ba63df6ffdab7701",
-    SIGNER_SHA: "256eefd9139c7d12c51c72d16e3616e06e17874f",
-    PREVIOUS: "v0.3.0",
-    VERSION: "0.4.0",
-    DIGEST: "39feff6f4a10dc436304937d8d72520bc405c02cc7bdb6a88f3e41e7c08f6a19595bd5a3cb0e29a8b5e259f12dc0942215af60abe9716244ad9641ecd0229e64",
+    GITHUB_REPOSITORY: canary,
+    GITHUB_SHA: api(`commits/${newest}`, "--jq", ".sha").trim(),
+    SIGNER_SHA: signer,
+    PREVIOUS: previous,
+    VERSION: newest.slice(1),
+    DIGEST: "",
   };
-  await download("wax-canary-npm", npm.VERSION, npm.DIGEST);
+  npm.DIGEST = await download("wax-canary-npm", npm.VERSION);
   check(["decide-npm"], npm, true);
   assert.equal(readFileSync(npm.GITHUB_OUTPUT, "utf8"), "state=complete\n");
   check(["inspect-npm"], npm, true);
