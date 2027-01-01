@@ -2,9 +2,9 @@ name: Verify
 
 on:
   pull_request:
-  push:
-    branches: [main]
   workflow_dispatch:
+  # The release runs every job on its own commit.
+  workflow_call:
 
 permissions: {}
 
@@ -26,7 +26,6 @@ jobs:
       - run: swift -swift-version 6 sign-app/tests/offline.swift ./signer
 
   wax:
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-26.04
     timeout-minutes: 8
     permissions:
@@ -43,7 +42,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
-  verify:
+  policy:
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
@@ -53,34 +52,52 @@ jobs:
         with:
           persist-credentials: false
       - name: Lint and audit shared workflows
-        if: ${{ github.event_name == 'pull_request' }}
         uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           install_args: github:jdx/arbitre node pipx:zizmor
-      - if: ${{ github.event_name == 'pull_request' }}
+      - run: mise run --force verify
         env:
           GH_TOKEN: ${{ github.token }}
-        run: mise run --force verify
       - name: Validate and resolve the shared Renovate preset
-        if: ${{ github.event_name == 'pull_request' }}
         run: npm ci && npm run verify
-      - if: github.event_name == 'pull_request'
-        run: npm ci --prefix release --ignore-scripts
+      - uses: ./.github/actions/scan # zizmor: ignore[self-repository]
+
+  release:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: mise.toml
+          package-manager-cache: false
+      - run: npm ci --prefix release --ignore-scripts
       - run: bash scripts/test-tap.sh
-      - if: github.event_name == 'pull_request'
-        run: node scripts/wax.ts install-preview
+      - run: node scripts/wax.ts install-preview
         env:
           GH_TOKEN: ${{ github.token }}
-      - if: github.event_name == 'pull_request'
-        uses: uinaf/wax/setup/pinned@5cfc22526b5e506a1c4ad83afe33ad8e5c4be52f # Wax 1.8.0
-      - if: github.event_name == 'pull_request'
-        run: test "$(wax --version)" = "wax $(sed -n 's/^const version = "\([^"]*\)";$/\1/p' scripts/wax.ts)"
-      - if: github.event_name == 'pull_request'
-        run: npm test --prefix release
+      - uses: uinaf/wax/setup/pinned@5cfc22526b5e506a1c4ad83afe33ad8e5c4be52f # Wax 1.8.0
+      - run: test "$(wax --version)" = "wax $(sed -n 's/^const version = "\([^"]*\)";$/\1/p' scripts/wax.ts)"
+      - run: npm test --prefix release
         env:
           WAX_PLANNER: wax
           WAX_NPM: wax
           WAX_TAP: wax
           WAX_PREVIEW: ${{ runner.temp }}/wax-preview
           WAX_ARCHIVE: ${{ runner.temp }}/wax-preview.tar.gz
-      - uses: ./.github/actions/scan # zizmor: ignore[self-repository]
+
+  # The required check. A skipped job would count as passed, so it always runs.
+  verify:
+    needs: [policy, release]
+    if: always()
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - run: jq -e 'all(.[]; . == "success")' <<< "$RESULTS"
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
