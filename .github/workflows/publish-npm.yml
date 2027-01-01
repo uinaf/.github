@@ -200,12 +200,33 @@ jobs:
           if-no-files-found: error
           path: payload
 
-  tag:
+  preflight:
     needs: package
+    if: needs.package.outputs.version != '' && inputs.track-policy == ''
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    # npm trusted publishing matches the environment claim in the GitHub ID token.
+    environment:
+      name: release
+      deployment: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - *tools
+      - *node
+      - run: node tools/release/npm-check.ts
+        env:
+          PACKAGES: ${{ needs.package.outputs.packages }}
+
+  tag:
+    needs: [package, preflight]
     outputs:
       state: ${{ steps.reserve.outputs.state }}
       attempt: ${{ steps.reserve.outputs.attempt }}
-    if: needs.package.outputs.version != '' && inputs.track-policy == ''
+    if: >-
+      needs.package.outputs.version != '' && inputs.track-policy == '' &&
+      needs.preflight.result == 'success'
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:

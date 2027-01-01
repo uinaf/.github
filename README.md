@@ -421,6 +421,18 @@ For a public Vite+ package with an existing immutable stable release, use
 scoped or unscoped name. Set `packageDirectory` for a workspace package,
 or omit it at the repository root. Configure npm trusted publishing for the caller
 file, the `release` environment and direct publication.
+Before it creates the tag, `publish-npm` asks npm for a publish token for
+every package. The check uses the same workflow and `release` environment as
+the upload. npm returns a token only when the package exists and a trusted
+publisher matches this repository, workflow file and environment. A missing
+or mistyped trusted publisher stops the release before anything is written.
+The check cannot prove that npm will accept the upload. A stage-only trusted
+publisher still returns a token, and npm checks the archive and its
+`repository.url` later. It also does not run for `track-policy` archive
+delivery. If the check fails, fix the trusted publisher on npmjs.com, then
+re-run failed jobs in the same run. Nothing was tagged or uploaded. A new
+trusted publisher expires after 2 days without a successful publish. Delete
+and recreate it if it expired.
 The package builds with `prepublishOnly` or `prepack`. A CLI can omit `exports`
 if it declares `bin`. Every `exports` map must include a root export or at
 least one explicit subpath, even for a CLI. The install trial imports JavaScript
@@ -582,7 +594,8 @@ Pass the plan outputs and build outputs to `publish-npm.yml`:
 `notes-digest` and `digest`. All are required except `previous`. The package
 job checks out no project code. It verifies the policy pin, downloads both
 artifacts from the same run, refuses missing, foreign, colliding or symlinked
-files, then runs `wax prepare-npm`. Each upload runs in a job named
+files, then runs `wax prepare-npm`. Before the tag, a `preflight` job asks
+npm for a publish token for every package. Each upload runs in a job named
 `npm (PACKAGE)`, one package at a time, in dependency order. `inspect` and
 `github` run only after every upload succeeds.
 
