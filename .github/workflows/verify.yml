@@ -80,7 +80,7 @@ jobs:
       - run: node scripts/wax.ts install-preview
         env:
           GH_TOKEN: ${{ github.token }}
-      - uses: uinaf/wax/setup/pinned@5cfc22526b5e506a1c4ad83afe33ad8e5c4be52f # Wax 1.8.0
+      - uses: uinaf/wax/setup/pinned@4ff3c93aacdf4c1c4f841c6c16ae7c2721e465e3 # Wax 1.8.1
       - run: test "$(wax --version)" = "wax $(sed -n 's/^const version = "\([^"]*\)";$/\1/p' scripts/wax.ts)"
       - run: npm test --prefix release
         env:

@@ -1098,7 +1098,7 @@ test("a lost npm reply never authorizes a second publish while the registry is s
     assert.equal(retry.status, 1);
     assert.match(retry.stderr, /npm publication is unconfirmed/);
     assert(retry.events.every(e => e.startsWith("wait")));
-    assert.equal(retry.events.at(-1), "wait 180000");
+    assertLongWait(retry.events);
   }
 });
 
@@ -1169,14 +1169,14 @@ test("publish the tested tarball once and reject mismatched registry bytes", npm
   assert.equal(offline.status, 1);
   assert.match(offline.stderr, /HTTP 503/);
   assert(offline.events.every(event => event.startsWith("wait")));
-  assert.equal(offline.events.at(-1), "wait 180000");
+  assertLongWait(offline.events);
   const transient = finalize(t, "transient", repo, name, "npm");
   assert.equal(transient.status, 0, transient.stderr);
   assert.deepEqual(transient.events, ["wait 2000", "publish"]);
   const uncertain = finalize(t, "transient", repo, name, "npm", "2");
   assert.equal(uncertain.status, 1);
   assert(uncertain.events.every(event => event.startsWith("wait")));
-  assert.equal(uncertain.events.at(-1), "wait 180000");
+  assertLongWait(uncertain.events);
 });
 
 test("only uinaf/react-json-logic publishes the unscoped workspace package through CI", npmTest, (t) => {
@@ -1226,12 +1226,17 @@ test("GitHub publishes before the release attestation appears", npmTest, (t) => 
   assert.deepEqual(result.events, ["create", "verify", "wait 2000", "verify"]);
 });
 
+// npm once listed an upload after 186 seconds. Wax owns the exact limit.
+function assertLongWait(events: string[]) {
+  assert(Number(events.at(-1)?.replace("wait ", "")) > 186_000, events.at(-1));
+}
+
 test("missing npm evidence eventually stops without writing", npmTest, (t) => {
   const result = finalize(t, "expired");
   assert.equal(result.status, 1);
   assert.equal(JSON.parse(result.stdout).state, "reconcile");
   assert(result.events.every((e) => e.startsWith("wait")));
-  assert.equal(result.events.at(-1), "wait 180000");
+  assertLongWait(result.events);
 });
 
 test("missing GitHub evidence stops after one release write", npmTest, (t) => {
