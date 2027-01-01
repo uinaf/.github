@@ -1,8 +1,22 @@
-name: Update Slopwake cask
+name: Update app cask
 
 on:
   workflow_call:
+    secrets:
+      HOMEBREW_APP_PRIVATE_KEY:
+        description: Tap App key for personal accounts. GitHub limits keyless App login to organizations.
+        required: false
     inputs:
+      policy:
+        description: Planner policy digest. Required outside uinaf.
+        type: string
+      smoke:
+        description: Caller script that checks the installed app. Gets its path and version.
+        type: string
+        default: scripts/smoke-installed-app.sh
+      zapped:
+        description: Path under HOME that uninstalling with zap must remove
+        type: string
       version:
         required: true
         type: string
@@ -21,22 +35,24 @@ permissions: {}
 jobs:
   prepare:
     if: >-
-      github.repository == 'uinaf/slopwake' && github.repository_id == '1330848886' && github.event_name == 'push' &&
-      github.ref == 'refs/heads/main' &&
-      github.workflow_ref == 'uinaf/slopwake/.github/workflows/release.yml@refs/heads/main'
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      ((github.repository_owner != 'uinaf' && inputs.policy != '') ||
+       (github.repository == 'uinaf/slopwake' && github.repository_id == '1330848886' &&
+        github.workflow_ref == 'uinaf/slopwake/.github/workflows/release.yml@refs/heads/main'))
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       actions: read
       contents: read
       attestations: read
-    env: &track
-      TAP_REPOSITORY: uinaf/homebrew-tap
-      POLICY: sha256:8032f8ed1c50bc5db3c02e12d308fa0420ed6b5a844fb27d74579ff24df5bdff
+    env:
+      POLICY: sha256:6b9c69c0abbd4cd6b16c8c9d6429a2c8b7648c2ac013ca9c07f5fa0e93ec5071
       BINDING: ${{ inputs.binding }}
       VERSION: ${{ inputs.version }}
     outputs:
+      target-id: ${{ steps.authority.outputs.target-id }}
       destination: ${{ steps.route.outputs.destination }}
+      tap: ${{ steps.route.outputs.tap }}
       original: ${{ steps.plan.outputs.original }}
       state: ${{ steps.plan.outputs.state }}
       base: ${{ steps.plan.outputs.base }}
@@ -52,6 +68,8 @@ jobs:
         uses: uinaf/wax/setup/pinned@5a12c2aeb725353d906c68b7b3c18d07fd46d8c0 # Wax 1.2.1
       - run: node scripts/cask.ts check
         env:
+          EXPECTED_POLICY: ${{ inputs.policy }}
+          GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
           ARTIFACT_ID: ${{ inputs.artifact-id }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -69,6 +87,12 @@ jobs:
           artifact-ids: ${{ inputs.notes-id }}
           merge-multiple: true
           path: payload
+      - &authority
+        id: authority
+        run: node release/track-policy.ts
+        env:
+          EXPECTED_POLICY: ${{ inputs.policy }}
+          GH_TOKEN: ${{ github.token }}
       - id: route
         run: node scripts/wax.ts cask route
         env:
@@ -76,10 +100,9 @@ jobs:
       - run: node scripts/cask.ts verify-signed
         env:
           GH_TOKEN: ${{ github.token }}
-      - &tap
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: uinaf/homebrew-tap
+          repository: ${{ steps.route.outputs.destination }}
           ref: main
           path: homebrew-tap
           persist-credentials: false
@@ -96,6 +119,8 @@ jobs:
     timeout-minutes: 15
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
+      TAP: ${{ needs.prepare.outputs.tap }}
+      CASK: ${{ needs.prepare.outputs.tap }}/${{ github.event.repository.name }}
     permissions:
       contents: read
     steps:
@@ -107,20 +132,25 @@ jobs:
           package-manager-cache: false
       - &brew
         uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
-      - run: brew tap uinaf/tap
+      - run: brew tap "$TAP"
       - run: node scripts/cask.ts audit
         env:
+          EXPECTED_POLICY: ${{ inputs.policy }}
+          GH_TOKEN: ${{ github.token }}
           BASE: ${{ needs.prepare.outputs.base }}
           PROPOSAL: ${{ needs.prepare.outputs.proposal }}
-      - run: brew trust --cask uinaf/tap/slopwake
-      - run: brew style --cask uinaf/tap/slopwake
-      - run: brew audit --online --strict --cask uinaf/tap/slopwake
+      - run: brew trust --cask "$CASK"
+      - run: brew style --cask "$CASK"
+      - run: brew audit --online --strict --cask "$CASK"
         env:
           HOMEBREW_GITHUB_API_TOKEN: ${{ github.token }}
 
   write:
     needs: [prepare, audit]
-    if: needs.prepare.outputs.state == 'changed' && needs.prepare.outputs.destination == 'uinaf/homebrew-tap'
+    if: >-
+      needs.prepare.outputs.state == 'changed' &&
+      needs.prepare.outputs.destination == format('{0}/homebrew-tap', github.repository_owner) &&
+      (github.repository_owner == 'uinaf' || needs.prepare.outputs.target-id != '')
     outputs:
       oid: ${{ steps.stage.outputs.state == 'current' && steps.stage.outputs.base || steps.commit.outputs.pushed-oid }}
     runs-on: ubuntu-26.04
@@ -133,13 +163,24 @@ jobs:
       contents: read
       attestations: read
       id-token: write
-    env: *track
+    env:
+      TAP_REPOSITORY: ${{ needs.prepare.outputs.destination }}
+      TAP_ID: ${{ needs.prepare.outputs.target-id }}
+      POLICY: sha256:6b9c69c0abbd4cd6b16c8c9d6429a2c8b7648c2ac013ca9c07f5fa0e93ec5071
+      BINDING: ${{ inputs.binding }}
+      VERSION: ${{ inputs.version }}
     steps:
       - *tools
       - *wax
       - *check-notes
       - *notes
-      - *tap
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ needs.prepare.outputs.destination }}
+          ref: main
+          path: homebrew-tap
+          persist-credentials: false
+      - *authority
       - id: stage
         run: node scripts/wax.ts cask stage
         env:
@@ -150,15 +191,17 @@ jobs:
         if: steps.stage.outputs.state == 'changed'
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
-          client-id: ${{ vars.UINAF_HOMEBREW_CLIENT_ID }}
-          private-key: '' # v3.5.0 uses OIDC when empty
-          owner: uinaf
+          client-id: ${{ github.repository_owner == 'uinaf' && vars.UINAF_HOMEBREW_CLIENT_ID || vars.HOMEBREW_CLIENT_ID }}
+          # v3.5.0 uses OIDC when empty.
+          private-key: ${{ github.repository_owner != 'uinaf' && secrets.HOMEBREW_APP_PRIVATE_KEY || '' }}
+          owner: ${{ github.repository_owner }}
           repositories: homebrew-tap
           permission-contents: write
       - id: candidate
         if: steps.stage.outputs.state == 'changed'
         run: bash scripts/tap.sh create
         env:
+          TAP_APP: ${{ steps.token.outputs.app-slug }}
           GH_TOKEN: ${{ steps.token.outputs.token }}
           BASE: ${{ steps.stage.outputs.base }}
       - id: commit
@@ -166,13 +209,14 @@ jobs:
         uses: pgaskin/push-signed-commits@312f771c6b38ac85bb73e8e68ed947fd6e84cba8 # v1.3.0
         with:
           path: homebrew-tap
-          repository: uinaf/homebrew-tap
+          repository: ${{ needs.prepare.outputs.destination }}
           branch: ${{ steps.candidate.outputs.branch }}
-          commit-message: "chore(slopwake): update to v${{ inputs.version }}"
+          commit-message: "chore(${{ github.event.repository.name }}): update to v${{ inputs.version }}"
           github-token: ${{ steps.token.outputs.token }}
       - if: steps.stage.outputs.state == 'changed'
         run: bash scripts/tap.sh promote
         env:
+          TAP_APP: ${{ steps.token.outputs.app-slug }}
           GH_TOKEN: ${{ steps.token.outputs.token }}
           READ_TOKEN: ${{ github.token }}
           BASE: ${{ steps.stage.outputs.base }}
@@ -187,6 +231,7 @@ jobs:
       - if: always() && steps.candidate.outcome == 'success'
         run: bash scripts/tap.sh cleanup
         env:
+          TAP_APP: ${{ steps.token.outputs.app-slug }}
           GH_TOKEN: ${{ steps.token.outputs.token }}
           BASE: ${{ steps.stage.outputs.base }}
           TAP_OID: ${{ steps.commit.outputs.pushed-oid }}
@@ -200,6 +245,8 @@ jobs:
     timeout-minutes: 15
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
+      TAP: ${{ needs.prepare.outputs.tap }}
+      CASK: ${{ needs.prepare.outputs.tap }}/${{ github.event.repository.name }}
     permissions:
       contents: read
     steps:
@@ -209,21 +256,33 @@ jobs:
         with:
           path: project
           persist-credentials: false
-          sparse-checkout: scripts/smoke-installed-app.sh
+          sparse-checkout: ${{ inputs.smoke }}
           sparse-checkout-cone-mode: false
       - *brew
-      - run: brew tap uinaf/tap
-      - run: node scripts/cask.ts smoke
+      - run: brew tap "$TAP"
+      - id: smoke
+        run: node scripts/cask.ts smoke
         env:
+          EXPECTED_POLICY: ${{ inputs.policy }}
+          GH_TOKEN: ${{ github.token }}
           TAP_OID: ${{ needs.prepare.outputs.state == 'current' && needs.prepare.outputs.base || needs.write.outputs.oid }}
           BASE: ${{ needs.prepare.outputs.base }}
           PROPOSAL: ${{ needs.prepare.outputs.proposal }}
-      - run: brew trust --cask uinaf/tap/slopwake
+      - run: brew trust --cask "$CASK"
       - id: install
-        run: brew install --cask uinaf/tap/slopwake
-      - run: scripts/smoke-installed-app.sh /Applications/slopwake.app
+        run: brew install --cask "$CASK"
+      - run: '"./$SMOKE" "$APP" "$VERSION"'
         working-directory: project
+        env:
+          SMOKE: ${{ inputs.smoke }}
+          APP: ${{ steps.smoke.outputs.app }}
+          VERSION: ${{ inputs.version }}
       - if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: brew uninstall --cask --zap slopwake
-      - run: test ! -e /Applications/slopwake.app
-      - run: test ! -e "$HOME/Library/Preferences/dev.uinaf.slopwake.plist"
+        run: brew uninstall --cask --zap "$CASK"
+      - run: test -n "$APP" && test ! -e "$APP"
+        env:
+          APP: ${{ steps.smoke.outputs.app }}
+      - if: inputs.zapped != ''
+        run: test ! -e "$HOME/$ZAPPED"
+        env:
+          ZAPPED: ${{ inputs.zapped }}

@@ -1,18 +1,12 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import {
-  appendFileSync, existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync,
-} from "node:fs";
+import { appendFileSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { comparePlans, install } from "./wax.ts";
-import { backoffSeconds } from "../release/evidence.ts";
+import { basename, join } from "node:path";
+import { comparePlans } from "./wax.ts";
 import { readOwner, trackPolicy } from "../release/track-policy.ts";
 
-const repo = "uinaf/slopwake";
-const tap = "homebrew-tap";
-const file = "Casks/slopwake.rb";
 const oid = /^[a-f0-9]{40}$/;
 
 function run(program: string, ...args: string[]) {
@@ -20,38 +14,21 @@ function run(program: string, ...args: string[]) {
 }
 
 export function check(env: NodeJS.ProcessEnv) {
-  assert.equal(env.GITHUB_REPOSITORY, repo);
-  assert.equal(env.GITHUB_EVENT_NAME, "push");
+  caskRoute(env);
   assert.equal(env.GITHUB_REF, "refs/heads/main");
-  assert.equal(env.GITHUB_WORKFLOW_REF, `${repo}/.github/workflows/release.yml@refs/heads/main`);
   assert.match(env.GITHUB_SHA ?? "", oid);
   assert.match(env.VERSION ?? "", /^\d+\.\d+\.\d+$/);
   assert.match(env.ARTIFACT_ID ?? "", /^[1-9]\d*$/);
 }
 
-function latest() {
-  return run("gh", "api", `repos/${repo}/releases/latest`, "--jq", "select(.immutable).tag_name");
+export function signedZip(dir: string) {
+  const zips = readdirSync(dir).filter(name => /^[\w][\w.-]*\.zip$/.test(name));
+  assert.equal(zips.length, 1, "Expected one signed ZIP");
+  return zips[0];
 }
 
-export function isLatest(tag: string, read = latest,
-  delay = (seconds: number) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, seconds * 1000); }) {
-  const parts = (value: string) => {
-    assert.match(value, /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/);
-    return value.slice(1).split(".").map(BigInt);
-  };
-  const expected = parts(tag);
-  for (const wait of [...backoffSeconds(60), 0]) {
-    const current = parts(read());
-    const i = current.findIndex((n, index) => n !== expected[index]);
-    if (i < 0) return true;
-    if (current[i] > expected[i]) return false;
-    if (wait) delay(wait);
-  }
-  throw new Error(`GitHub has not reported ${tag} as latest`);
-}
-
-export function verifySigned(dir: string, plan: string, sha: string, version: string) {
-  const names = ["SHA256SUMS", `slopwake-${version}-macos-universal.zip`];
+export function verifySigned(dir: string, plan: string, repo: string, sha: string, version: string) {
+  const names = ["SHA256SUMS", signedZip(dir)].sort();
   assert.deepEqual(readdirSync(dir).sort(), names);
   const assets = names.map((name) => {
     const path = join(dir, name);
@@ -61,81 +38,70 @@ export function verifySigned(dir: string, plan: string, sha: string, version: st
   comparePlans(plan, JSON.stringify({ repo, sha, tag: `v${version}`, assets }));
 }
 
-function wax(cwd: string, ...args: string[]) {
-  execFileSync("./wax", args, { cwd, stdio: "inherit", timeout: 300_000 });
-}
-
-export function prepare(version: string, sha: string, output: string,
-  tools = { latest, install, wax, run }, workspace = process.cwd()) {
-  const tag = `v${version}`;
-  if (!isLatest(tag, tools.latest)) return appendFileSync(output, "state=stale\n");
-  const cwd = mkdtempSync(join(tmpdir(), "cask-"));
-  try {
-    tools.install(cwd);
-    tools.wax(cwd, "verify", repo, tag, sha, "SHA256SUMS", `slopwake-${version}-macos-universal.zip`);
-    verifySigned(join(workspace, "signed"), readFileSync(join(cwd, "verified.json"), "utf8"), sha, version);
-    tools.wax(cwd, "tap", resolve(workspace, tap, file));
-    const proposal = join(cwd, "proposal", file);
-    const changed = existsSync(proposal);
-    const cask = readFileSync(changed ? proposal : join(workspace, tap, file));
-    assert.equal(cask.toString().split("\n")[1], `  version "${version}"`, "Unexpected cask version");
-    const bytes = cask.toString("base64");
-    const base = tools.run("git", "-C", join(workspace, tap), "rev-parse", "HEAD");
-    assert.match(base, oid);
-    appendFileSync(output, `state=${changed ? "changed" : "current"}\nbase=${base}\nproposal=${bytes}\n`);
-  } finally {
-    rmSync(cwd, { recursive: true, force: true });
-  }
-}
-
 function tapGit(root: string) {
   return (...args: string[]) => execFileSync("git", ["-C", root, ...args], { timeout: 60_000 });
 }
 
 type Route = { repo: string; repositoryId: number; target: string; path: string; event: string; workflow: string };
-function formulaRoutes() {
+function routes(operation: "formula" | "cask") {
   if (process.env.EXPECTED_POLICY && process.env.GITHUB_REPOSITORY_OWNER !== "uinaf" && process.env.GITHUB_EVENT_NAME === "push") {
     const { bytes } = trackPolicy(process.env, readOwner);
-    return (JSON.parse(bytes.toString()).grants as (Route & { operation: string })[]).filter(g => g.operation === "formula");
+    return (JSON.parse(bytes.toString()).grants as (Route & { operation: string })[]).filter(g => g.operation === operation);
   }
   const { grants } = JSON.parse(readFileSync(new URL("../release/authority.json", import.meta.url), "utf8"));
   const reviews = JSON.parse(readFileSync(new URL("../release/formula-reviews.json", import.meta.url), "utf8"));
-  const routes: Route[] = grants.filter((g: { operation: string }) => g.operation === "formula");
+  const found: Route[] = grants.filter((g: { operation: string }) => g.operation === operation);
+  if (operation === "cask") return found;
   for (const { target, targetId, path } of reviews) {
-    routes.push({ repo: target, repositoryId: targetId, target, path, event: "workflow_dispatch", workflow: "formula.yml" });
+    found.push({ repo: target, repositoryId: targetId, target, path, event: "workflow_dispatch", workflow: "formula.yml" });
   }
-  return routes;
+  return found;
+}
+
+export function caskRoute(env: NodeJS.ProcessEnv) {
+  const { GITHUB_REPOSITORY, GITHUB_REPOSITORY_ID, GITHUB_EVENT_NAME, GITHUB_WORKFLOW_REF } = env;
+  const matches = routes("cask").filter(r => r.repo === GITHUB_REPOSITORY && String(r.repositoryId) === GITHUB_REPOSITORY_ID &&
+    r.event === "push" && r.event === GITHUB_EVENT_NAME &&
+    GITHUB_WORKFLOW_REF === `${r.repo}/.github/workflows/${r.workflow}@refs/heads/main` &&
+    r.target === `${r.repo.split("/")[0]}/homebrew-tap` && r.path === `Casks/${r.repo.split("/")[1]}.rb`);
+  assert.equal(matches.length, 1, "No cask grant for this caller");
+  return { tap: matches[0].target.replace("/homebrew-", "/"), file: matches[0].path };
+}
+
+export function installedApp(cask: string) {
+  const apps = [...cask.matchAll(/^  app "([^"\\#]+\.app)"$/gm)];
+  assert.equal(apps.length, 1, "Expected one app in the cask");
+  return `/Applications/${basename(apps[0][1])}`;
 }
 
 export function formulaPath(env: NodeJS.ProcessEnv) {
   const { TOOL, TAP, GITHUB_REPOSITORY, GITHUB_REPOSITORY_ID, GITHUB_EVENT_NAME, GITHUB_WORKFLOW_REF } = env;
   assert(TOOL && /^[a-z0-9][a-z0-9-]*$/.test(TOOL));
   assert(TAP && /^[a-zA-Z0-9][a-zA-Z0-9-]*\/[a-z0-9][a-z0-9-]*$/.test(TAP));
-  const matches = formulaRoutes().filter(r => r.repo === GITHUB_REPOSITORY && String(r.repositoryId) === GITHUB_REPOSITORY_ID &&
+  const matches = routes("formula").filter(r => r.repo === GITHUB_REPOSITORY && String(r.repositoryId) === GITHUB_REPOSITORY_ID &&
     r.event === GITHUB_EVENT_NAME && GITHUB_WORKFLOW_REF === `${r.repo}/.github/workflows/${r.workflow}@refs/heads/main` &&
     r.target === TAP.replace("/", "/homebrew-") && r.path === `Formula/${TOOL}.rb`);
   assert.equal(matches.length, 1);
   return matches[0].path;
 }
 
-function checkFile(root: string, path = file) {
-  assert(path === file || formulaRoutes().some(r => r.path === path));
+function checkFile(root: string, path: string) {
   assert(lstatSync(join(root, path.split("/")[0])).isDirectory() && lstatSync(join(root, path)).isFile());
 }
 
-export function verifyTap(root: string, bytes: Buffer, expected: string) {
+export function verifyTap(root: string, file: string, bytes: Buffer, expected: string) {
   assert(oid.test(expected));
   const git = tapGit(root);
-  checkFile(root);
+  checkFile(root, file);
   assert(readFileSync(join(root, file)).equals(bytes), "Cask changed since audit");
   git("switch", "--detach", expected);
   assert.equal(git("rev-parse", "HEAD").toString().trimEnd(), expected);
-  checkFile(root);
+  checkFile(root, file);
   assert(readFileSync(join(root, file)).equals(bytes), "Unexpected cask at audited commit");
 }
 
 export function checkoutFormula(root: string, base: string, bytes: Buffer, path: string, mode: "audit-formula" | "smoke-formula") {
-  assert(path.startsWith("Formula/") && oid.test(base));
+  assert(routes("formula").some(r => r.path === path) && oid.test(base));
   const git = tapGit(root);
   assert.equal(git("status", "--porcelain").length, 0, "Unexpected changes in the tap");
   if (git("rev-parse", "--is-shallow-repository").toString().trim() === "true") git("fetch", "--depth=1", "origin", base);
@@ -146,48 +112,26 @@ export function checkoutFormula(root: string, base: string, bytes: Buffer, path:
   assert.deepEqual(readFileSync(join(root, path)), bytes);
 }
 
-export function apply(root: string, base: string, bytes: Buffer, stage: boolean, git = tapGit(root)) {
+export function apply(root: string, file: string, base: string, bytes: Buffer, git = tapGit(root)) {
   assert.equal(git("rev-parse", "HEAD").toString().trimEnd(), base, "Tap changed since preparation");
-  checkFile(root);
+  checkFile(root, file);
   writeFileSync(join(root, file), bytes);
-  if (stage) {
-    git("add", "--", file);
-    git("diff", "--cached", "--check");
-    assert.equal(git("diff", "--cached", "--name-only").toString(), `${file}\n`);
-    assert.deepEqual(git("show", `:${file}`), bytes);
-  }
-}
-
-export function readback(commit: unknown, pushed: string, base: string, bytes: Buffer) {
-  assert(commit && typeof commit === "object");
-  assert("parents" in commit && Array.isArray(commit.parents) && commit.parents.length === 1);
-  assert("files" in commit && Array.isArray(commit.files) && commit.files.length === 1);
-  const blob = createHash("sha1").update(`blob ${bytes.length}\0`).update(bytes).digest("hex");
-  assert.partialDeepStrictEqual(commit, {
-    sha: pushed,
-    parents: [{ sha: base }],
-    commit: { verification: { verified: true, reason: "valid" } },
-    files: [{ filename: file, status: "modified", sha: blob }],
-  });
 }
 
 if (import.meta.main) {
   const mode = process.argv[2];
-  const { VERSION, GITHUB_SHA, GITHUB_OUTPUT, BASE, PROPOSAL, TAP_OID } = process.env;
+  const { VERSION, GITHUB_REPOSITORY, GITHUB_SHA, GITHUB_OUTPUT, BASE, PROPOSAL, TAP_OID } = process.env;
   if (mode === "check") check(process.env);
   else if (mode === "verify-signed") {
-    assert(VERSION && GITHUB_SHA);
+    assert(VERSION && GITHUB_REPOSITORY && GITHUB_SHA);
     const cwd = mkdtempSync(join(tmpdir(), "signed-"));
     try {
-      execFileSync("wax", ["verify", repo, `v${VERSION}`, GITHUB_SHA, "SHA256SUMS", `slopwake-${VERSION}-macos-universal.zip`],
+      execFileSync("wax", ["verify", GITHUB_REPOSITORY, `v${VERSION}`, GITHUB_SHA, "SHA256SUMS", signedZip("signed")],
         { cwd, stdio: "inherit", timeout: 300_000 });
-      verifySigned("signed", readFileSync(join(cwd, "verified.json"), "utf8"), GITHUB_SHA, VERSION);
+      verifySigned("signed", readFileSync(join(cwd, "verified.json"), "utf8"), GITHUB_REPOSITORY, GITHUB_SHA, VERSION);
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }
-  } else if (mode === "prepare") {
-    assert(VERSION && GITHUB_SHA && GITHUB_OUTPUT);
-    prepare(VERSION, GITHUB_SHA, GITHUB_OUTPUT);
   } else {
     assert(BASE && oid.test(BASE) && PROPOSAL);
     const bytes = Buffer.from(PROPOSAL, "base64");
@@ -196,18 +140,16 @@ if (import.meta.main) {
       const path = formulaPath(process.env);
       const { TAP } = process.env;
       assert(TAP);
-      const root = run("brew", "--repository", TAP);
-      checkoutFormula(root, BASE, bytes, path, mode);
-    } else if (mode === "audit") apply(run("brew", "--repository", "uinaf/tap"), BASE, bytes, false);
-    else if (mode === "smoke") {
-      assert(TAP_OID);
-      verifyTap(run("brew", "--repository", "uinaf/tap"), bytes, TAP_OID);
-    } else if (mode === "stage") {
-      assert(isLatest(`v${VERSION}`), "Release is no longer latest");
-      apply(tap, BASE, bytes, true);
+      checkoutFormula(run("brew", "--repository", TAP), BASE, bytes, path, mode);
     } else {
-      assert(mode === "readback" && TAP_OID && oid.test(TAP_OID));
-      readback(JSON.parse(run("gh", "api", `repos/uinaf/${tap}/commits/${TAP_OID}`)), TAP_OID, BASE, bytes);
+      const { tap, file } = caskRoute(process.env);
+      const root = run("brew", "--repository", tap);
+      if (mode === "audit") apply(root, file, BASE, bytes);
+      else {
+        assert(mode === "smoke" && TAP_OID && GITHUB_OUTPUT);
+        verifyTap(root, file, bytes, TAP_OID);
+        appendFileSync(GITHUB_OUTPUT, `app=${installedApp(bytes.toString())}\n`);
+      }
     }
   }
 }

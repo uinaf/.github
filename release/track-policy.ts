@@ -30,13 +30,14 @@ export function trackPolicy(env: NodeJS.ProcessEnv, read: (path: string) => Buff
       assert(/^[\w-]+\.yml$/.test(g.workflow));
       const workflow: string = `${repo}/.github/workflows/${g.workflow}`;
       assert.equal(caller, `${workflow}@refs/heads/main`);
-      assert(["publish", "empty", "formula", "npm"].includes(g.operation));
+      assert(["publish", "empty", "formula", "cask", "npm"].includes(g.operation));
       assert.equal(g.signer, g.operation === "npm" ? "uinaf/.github/.github/workflows/publish-npm.yml"
         : g.operation === "empty" ? "" : workflow);
-      if (g.operation === "formula") {
+      if (g.operation === "formula" || g.operation === "cask") {
         assert.equal(g.target, `${owner}/homebrew-tap`);
-        assert.equal(g.path, `Formula/${tool}.rb`);
+        assert.equal(g.path, `${g.operation === "cask" ? "Casks" : "Formula"}/${tool}.rb`);
         assert(Number.isSafeInteger(g.targetId) && g.targetId > 0);
+        assert(!targetId || targetId === String(g.targetId));
         targetId = String(g.targetId);
       }
     }

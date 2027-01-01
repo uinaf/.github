@@ -50,7 +50,7 @@ jobs:
         run: node tools/release/track-policy.ts
         env:
           GH_TOKEN: ${{ github.token }}
-          POLICY: sha256:8032f8ed1c50bc5db3c02e12d308fa0420ed6b5a844fb27d74579ff24df5bdff
+          POLICY: sha256:6b9c69c0abbd4cd6b16c8c9d6429a2c8b7648c2ac013ca9c07f5fa0e93ec5071
       - id: plan
         run: wax plan-track stable project "$POLICY"
         env:
