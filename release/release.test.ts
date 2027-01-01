@@ -439,7 +439,7 @@ test("planning and publication use the same independently pinned owner grants", 
   assert.equal(steps[copy].env?.POLICY, pin);
   assert.equal(steps[plan].env?.POLICY, "${{ steps.authority.outputs.pin || steps.npm-authority.outputs.pin }}");
   const publisher = jobs("publish-track");
-  for (const job of [publisher.prepare, jobs("verify").verify]) {
+  for (const job of [publisher.prepare, jobs("verify").release]) {
     assert(job.steps.some(step => step.uses === steps[setup].uses));
   }
   for (const job of ["prepare", "publish", "inspect"]) assert.equal(publisher[job].env.POLICY, pin);
