@@ -6,10 +6,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const repo = "uinaf/wax";
-const version = "1.5.0";
-const commit = "de137f2f2a50afbaf97555a62086f4d6a35be068";
+const version = "1.7.0";
+const commit = "b172eaaf909b92a4104d6d41fd50beb0a7a849ed";
 const archive = `wax-${version}-linux-x64.tar.gz`;
-const digest = "f595c59148cf63b6b94a1e4d59364b562b2f324375d216693c379937adc0c469";
+const digest = "d9de02770a4220b52d8b4abf0431c7791e1377d7305f2522f3670da7eb353f1a";
 const reviewPolicy = "sha256:8c2553360ad27fe3036e54ff67e1184a173cd4ad5e6bc78fac9e3e0f6934246d";
 
 export function formulaReviewArgs(mode: string, event: string | undefined) {
@@ -129,10 +129,12 @@ if (import.meta.main && process.argv[2] === "install-preview") {
       }
     } else if (tap) {
       assert.equal(process.argv.length, 4);
-      assert(process.argv[2] === "formula" || process.env.GITHUB_EVENT_NAME === "push");
-      if (process.env.GITHUB_EVENT_NAME === "push") {
-        const { POLICY, BINDING } = process.env;
-        assert(POLICY && BINDING);
+      const { POLICY, BINDING } = process.env;
+      // Only an isolated tap review has no binding.
+      assert(BINDING || (process.argv[2] === "formula" && process.env.GITHUB_WORKFLOW_REF?.includes("/formula.yml@")),
+        "Pass the binding output of plan-track to this workflow");
+      if (BINDING) {
+        assert(POLICY);
         for (const file of ["notes.md", "binding.json"]) copyFileSync(join("payload", file), file);
         execFileSync("wax", [process.argv[2], process.argv[3], POLICY, BINDING], { stdio: "inherit", timeout: 480_000 });
       } else if (process.argv[3] === "reject-peer") {

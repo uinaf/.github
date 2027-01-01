@@ -158,6 +158,51 @@ reply. Once the complete set matches, publish that draft with the tag as its
 title and the exact `notes.md` as its body. Re-run failed jobs to check the
 immutable release before updating Homebrew.
 
+### Release from a manual run
+
+A project can release when somebody starts its workflow instead of on a push:
+
+```sh
+gh workflow run release.yml --ref main
+```
+
+The run releases its own commit. Conventional Commits still give the version.
+This works for a GitHub release, a signed app, an npm package delivered with
+`track-policy`, a Homebrew formula and a cask. Npm-only tracks still need a push.
+
+1. Set `"onDemand": true` on the track in `wax.json`. See
+   [Wax's rules](https://github.com/uinaf/wax/blob/main/docs/reference.md#start-a-release-by-hand).
+2. Add `workflow_dispatch` to the workflow's triggers. If people also start
+   this workflow by hand for other reasons, limit the plan job to pushes until
+   the grants change.
+3. Pass the planner's `policy` to every publisher, also in `uinaf`.
+4. In the owner grants, set `"event": "workflow_dispatch"` on all grants of
+   the track in one change. Pushes cannot release after that. Do this while
+   no release runs: a changed grant stops a running release.
+5. If the tap App uses workload federation, its policy must also accept
+   `workflow_dispatch` events for this caller. Otherwise the tap update
+   fails after the release is public.
+
+```yaml
+on:
+  workflow_dispatch:
+
+jobs:
+  plan:
+    permissions:
+      contents: read
+    uses: uinaf/.github/.github/workflows/plan-track.yml@<sha>
+```
+
+A run on another branch or on a tag fails, and so does a run with a missing
+`policy`. A run with nothing to release succeeds and says so in a notice. If
+npm or Homebrew failed after the release became public, re-run the failed jobs
+of that run. A new run finds nothing to release.
+
+Serialize the whole workflow, so that a second run is planned after the first
+one. Leave out the [approval job](#wait-for-approval-before-a-release): it runs
+on pushes only, and here the person who starts the run approves it.
+
 ## Update a CLI formula
 
 The [primary](https://github.com/uinaf/homebrew-wax-canary),
@@ -183,7 +228,7 @@ Isolated reviews call the read-only [formula audit](.github/workflows/audit-form
 The formula and cask writers use GitHub App workload federation. Set
 `UINAF_HOMEBREW_CLIENT_ID` in the caller's `release` environment. Restrict
 each policy to the calling repository, its release workflow file, pushes
-to `main` and the exact `release` environment node ID. For `job_workflow_ref`,
+to `main` (or [manual runs](#release-from-a-manual-run) on `main`) and the exact `release` environment node ID. For `job_workflow_ref`,
 choose **Matches** and use only the writer that caller needs:
 
 - Formula: `uinaf/.github/.github/workflows/update-formula.yml@*`
@@ -258,7 +303,7 @@ GITHUB_REPOSITORY=uinaf/.github GITHUB_SHA=82afc821f81e1d022a4e71f7eefe702917242
 
 ## Sign a macOS App
 
-Call [sign-app](.github/workflows/sign-app.yml) from a protected push to `main`.
+Call [sign-app](.github/workflows/sign-app.yml) from a protected push to `main` or a manual run on `main`.
 The caller uploads only `unsigned.zip` and supplies its artifact ID, ZIP SHA-256,
 stable version, expected Apple `team`, protected `environment` (default
 `release`) and JSON `profile`. For example:
@@ -527,7 +572,8 @@ for approval would block every later run. The approval job cancels an older
 waiting run, so a newer merge replaces it.
 
 Approving an old run after a newer merge publishes nothing. The publisher sees
-that `main` has moved.
+that `main` has moved. A track with `onDemand` still publishes the approved
+commit, unless a newer release or tag exists.
 
 ```yaml
 jobs:

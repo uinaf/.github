@@ -29,7 +29,10 @@ concurrency:
 
 jobs:
   prepare:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # A manual run always starts. A mistake then fails instead of being skipped.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -50,7 +53,7 @@ jobs:
           sparse-checkout: release
           persist-credentials: false
       - &wax
-        uses: uinaf/wax/setup/pinned@0b2a88b3e201ee4a6cc7c7c7a2ef71b21bd495cc # Wax 1.5.0
+        uses: uinaf/wax/setup/pinned@1fea721284ba0ed5f5e8a681c15f1462508babd8 # Wax 1.7.0
       - name: Check the original plan artifact ID
         run: test "$NOTES_ID" -gt 0
         env:

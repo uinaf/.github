@@ -25,7 +25,10 @@ permissions: {}
 
 jobs:
   plan:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # A manual run always starts. A mistake then fails instead of being skipped.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -50,7 +53,7 @@ jobs:
           path: tools
           sparse-checkout: release
           persist-credentials: false
-      - uses: uinaf/wax/setup/pinned@0b2a88b3e201ee4a6cc7c7c7a2ef71b21bd495cc # Wax 1.5.0
+      - uses: uinaf/wax/setup/pinned@1fea721284ba0ed5f5e8a681c15f1462508babd8 # Wax 1.7.0
       - id: authority
         if: ${{ !inputs.npm }}
         run: node tools/release/track-policy.ts
@@ -67,6 +70,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           POLICY: ${{ steps.authority.outputs.pin || steps.npm-authority.outputs.pin }}
+      - name: Say that there is nothing to release
+        if: github.event_name == 'workflow_dispatch' && steps.plan.outputs.version == ''
+        run: echo "::notice::Nothing to release since the last release. If npm or Homebrew failed in that release, re-run the failed jobs of its run."
       - id: upload
         if: steps.plan.outputs.version != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

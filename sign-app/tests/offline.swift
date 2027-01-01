@@ -112,9 +112,14 @@ func test() throws {
         try run(signer, ["inputs"], changing: ["APP_PROFILE": caller["APP_PROFILE"]!.replacingOccurrences(of: from, with: to)],
                 reject: "Unexpected app profile")
     }
-    for (key, value) in ["GITHUB_REPOSITORY": "uinaf/other", "GITHUB_EVENT_NAME": "pull_request",
-                         "GITHUB_REF": "refs/heads/dev", "GITHUB_WORKFLOW_REF": "other.yml"] {
+    let manual = ["GITHUB_EVENT_NAME": "workflow_dispatch"]
+    try run(signer, ["inputs"], changing: manual)
+    for (key, value) in [("GITHUB_REPOSITORY", "uinaf/other"), ("GITHUB_EVENT_NAME", "pull_request"),
+                         ("GITHUB_REF", "refs/heads/dev"), ("GITHUB_REF", "refs/tags/v1.2.3"), ("GITHUB_REF", "refs/tags/main"),
+                         ("GITHUB_WORKFLOW_REF", "other.yml"),
+                         ("GITHUB_WORKFLOW_REF", "uinaf/slopwake/.github/workflows/release.yml@refs/heads/dev")] {
         try run(signer, ["inputs"], changing: [key: value], reject: "Unexpected caller")
+        try run(signer, ["inputs"], changing: manual.merging([key: value]) { _, new in new }, reject: "Unexpected caller")
     }
     for change in [["ARTIFACT_ID": "1,2"], ["ARTIFACT_ID": "0"], ["RELEASE_VERSION": "01.2.3"],
                    ["RELEASE_VERSION": "1.2.3-beta"]] {

@@ -42,26 +42,23 @@ function tapGit(root: string) {
   return (...args: string[]) => execFileSync("git", ["-C", root, ...args], { timeout: 60_000 });
 }
 
-type Route = { repo: string; repositoryId: number; target: string; path: string; event: string; workflow: string };
-function routes(operation: "formula" | "cask") {
-  if (process.env.EXPECTED_POLICY && process.env.GITHUB_REPOSITORY_OWNER !== "uinaf" && process.env.GITHUB_EVENT_NAME === "push") {
-    const { bytes } = trackPolicy(process.env, readOwner);
+type Route = { repo: string; repositoryId: number; target: string; targetId: number; path: string; event: string; workflow: string };
+function routes(operation: "formula" | "cask", env: NodeJS.ProcessEnv): Route[] {
+  if (env.BINDING) {
+    const { bytes } = trackPolicy(env, readOwner);
     return (JSON.parse(bytes.toString()).grants as (Route & { operation: string })[]).filter(g => g.operation === operation);
   }
-  const { grants } = JSON.parse(readFileSync(new URL("../release/authority.json", import.meta.url), "utf8"));
-  const reviews = JSON.parse(readFileSync(new URL("../release/formula-reviews.json", import.meta.url), "utf8"));
-  const found: Route[] = grants.filter((g: { operation: string }) => g.operation === operation);
-  if (operation === "cask") return found;
-  for (const { target, targetId, path } of reviews) {
-    found.push({ repo: target, repositoryId: targetId, target, path, event: "workflow_dispatch", workflow: "formula.yml" });
-  }
-  return found;
+  // Only an isolated tap review has no binding.
+  assert(operation === "formula", "Pass the binding output of plan-track to this workflow");
+  const reviews: Route[] = JSON.parse(readFileSync(new URL("../release/formula-reviews.json", import.meta.url), "utf8"));
+  return reviews.map(({ target, targetId, path }) =>
+    ({ repo: target, repositoryId: targetId, target, targetId, path, event: "workflow_dispatch", workflow: "formula.yml" }));
 }
 
 export function caskRoute(env: NodeJS.ProcessEnv) {
   const { GITHUB_REPOSITORY, GITHUB_REPOSITORY_ID, GITHUB_EVENT_NAME, GITHUB_WORKFLOW_REF } = env;
-  const matches = routes("cask").filter(r => r.repo === GITHUB_REPOSITORY && String(r.repositoryId) === GITHUB_REPOSITORY_ID &&
-    r.event === "push" && r.event === GITHUB_EVENT_NAME &&
+  const matches = routes("cask", env).filter(r => r.repo === GITHUB_REPOSITORY && String(r.repositoryId) === GITHUB_REPOSITORY_ID &&
+    r.event === GITHUB_EVENT_NAME &&
     GITHUB_WORKFLOW_REF === `${r.repo}/.github/workflows/${r.workflow}@refs/heads/main` &&
     r.target === `${r.repo.split("/")[0]}/homebrew-tap` && r.path === `Casks/${r.repo.split("/")[1]}.rb`);
   assert.equal(matches.length, 1, "No cask grant for this caller");
@@ -78,7 +75,7 @@ export function formulaPath(env: NodeJS.ProcessEnv) {
   const { TOOL, TAP, GITHUB_REPOSITORY, GITHUB_REPOSITORY_ID, GITHUB_EVENT_NAME, GITHUB_WORKFLOW_REF } = env;
   assert(TOOL && /^[a-z0-9][a-z0-9-]*$/.test(TOOL));
   assert(TAP && /^[a-zA-Z0-9][a-zA-Z0-9-]*\/[a-z0-9][a-z0-9-]*$/.test(TAP));
-  const matches = routes("formula").filter(r => r.repo === GITHUB_REPOSITORY && String(r.repositoryId) === GITHUB_REPOSITORY_ID &&
+  const matches = routes("formula", env).filter(r => r.repo === GITHUB_REPOSITORY && String(r.repositoryId) === GITHUB_REPOSITORY_ID &&
     r.event === GITHUB_EVENT_NAME && GITHUB_WORKFLOW_REF === `${r.repo}/.github/workflows/${r.workflow}@refs/heads/main` &&
     r.target === TAP.replace("/", "/homebrew-") && r.path === `Formula/${TOOL}.rb`);
   assert.equal(matches.length, 1);
@@ -100,8 +97,8 @@ export function verifyTap(root: string, file: string, bytes: Buffer, expected: s
   assert(readFileSync(join(root, file)).equals(bytes), "Unexpected cask at audited commit");
 }
 
-export function checkoutFormula(root: string, base: string, bytes: Buffer, path: string, mode: "audit-formula" | "smoke-formula") {
-  assert(routes("formula").some(r => r.path === path) && oid.test(base));
+export function checkoutFormula(root: string, base: string, bytes: Buffer, path: string, mode: "audit-formula" | "smoke-formula", env = process.env) {
+  assert(routes("formula", env).some(r => r.path === path) && oid.test(base));
   const git = tapGit(root);
   assert.equal(git("status", "--porcelain").length, 0, "Unexpected changes in the tap");
   if (git("rev-parse", "--is-shallow-repository").toString().trim() === "true") git("fetch", "--depth=1", "origin", base);
