@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { annotate, trackPolicy } from "./track-policy.ts";
 
-const bundled = "sha256:274417846afde74541d85e0550ebca269b95ffd3eac4e0e2a1eacc708db7518e";
+const bundled = "sha256:0d8b4da1b8290339a68442801f0634d7ac444abafd6ed23b9ce2dcc5b1ca398d";
 
 export function npmPolicy(env: NodeJS.ProcessEnv, readOwner: (path: string) => Buffer) {
   if (env.TRACK_POLICY) {

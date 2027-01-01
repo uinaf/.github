@@ -84,19 +84,7 @@
       "destination": "",
       "target": "",
       "targetId": 0,
-      "path": "",
-      "retirement": {
-        "repo": "uinaf/wax-canary-npm",
-        "previous": "v0.3.0",
-        "tag": "v0.4.0",
-        "sha": "3b22998e9f47879191624ca0ba63df6ffdab7701",
-        "id": 0,
-        "run": "53147247475",
-        "plan": "sha256:3a8ac303231e96e3f0f595f452c4bbb8c7f0c862e742ddcf2973ba39a5015f8d",
-        "binding": "sha256:3a8ac303231e96e3f0f595f452c4bbb8c7f0c862e742ddcf2973ba39a5015f8d",
-        "policy": "sha256:0d8b4da1b8290339a68442801f0634d7ac444abafd6ed23b9ce2dcc5b1ca398d",
-        "assets": []
-      }
+      "path": ""
     },
     {
       "repo": "uinaf/workspace-kit",
