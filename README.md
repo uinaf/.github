@@ -412,7 +412,8 @@ grant before checking out project code. Each later job reads the file independen
 and stops if that grant changed. Edits to other packages can land during a release.
 
 Retain `binding.json`, `notes.md`, `authority.json`
-and `package.tgz` together from the original run. Each writer checks
+and the tested archives (`package.tgz`, or `SHA512SUMS` with its `.tgz`
+files) together from the original run. Each writer checks
 the original binding against the source commit and the pinned policy.
 
 For a public Vite+ package with an existing immutable stable release, use
@@ -462,13 +463,14 @@ release:
 ```
 
 Queue main pushes without cancellation. Keep the step names `Reserve npm tag`,
-`Publish tested npm archive` and `Finalize npm release`. Wax uses them to
-check which writers skipped on earlier attempts. If publication stops after tagging,
+`Publish tested npm archive` and `Finalize npm release`. The upload jobs are
+named `npm (PACKAGE)`. Wax uses the job and step names to check which writers
+skipped on earlier attempts. If publication stops after tagging,
 rerun failed jobs in the original run. An unfinished tag blocks later releases.
 Wax permits the first upload when the tag job creates the tag in this attempt.
 Attempts 2–9 can reuse an earlier reservation from the same run only if
-public job history shows that every earlier attempt skipped the npm job
-or its `Publish tested npm archive` step.
+public job history shows that every earlier attempt skipped the upload job
+for that package or its `Publish tested npm archive` step.
 If the reservation or history is missing, Wax waits for registry evidence
 without resending the tarball. The same rule applies to attempts 10 and up
 when the tag already exists. If the version stays
@@ -548,6 +550,132 @@ jobs:
 
 This example publishes a release without archives. With archives, pass
 `artifact-id` too, as in [Publish CLI archives](#publish-cli-archives).
+
+## Release a group of npm packages
+
+A group releases two to fifty npm packages with one version, one tag and one
+GitHub release. Leave `package` empty in `wax.json` and list the names in
+`packages`. Use the `latest` track with prefix `v`, empty `assets`, and no
+`packageDirectory`. The owner grant lists the same names
+in `packages`. The list order does not matter; Wax uploads dependencies first.
+
+Call `plan-track.yml` with `npm: true`. It uses the npm owner policy and
+outputs `policy`. Build all archives in a separate job without secrets.
+Write `payload/SHA512SUMS` with one line per archive: the lowercase SHA-512
+hash, two spaces and the file name. Set the build output `digest` to the
+lowercase hex SHA-512 of `payload/SHA512SUMS`. Upload the contents of
+`payload/` as an artifact. For one package, use `payload/package.tgz` and set
+`digest` to its SHA-512 hash instead.
+
+Compute the digest with:
+
+```sh
+shasum -a 512 payload/SHA512SUMS | awk '{print $1}'
+```
+
+`previous` is empty for the first release of a repository. Follow
+[Wax's steps](https://github.com/uinaf/wax/blob/main/docs/reference.md#first-npm-release)
+before it: the owner creates every package on npm first.
+
+Pass the plan outputs and build outputs to `publish-npm.yml`:
+`policy`, `notes-id`, `package-id`, `binding`, `version`, `previous`,
+`notes-digest` and `digest`. All are required except `previous`. The package
+job checks out no project code. It verifies the policy pin, downloads both
+artifacts from the same run, refuses missing, foreign, colliding or symlinked
+files, then runs `wax prepare-npm`. Each upload runs in a job named
+`npm (PACKAGE)`, one package at a time, in dependency order. `inspect` and
+`github` run only after every upload succeeds.
+
+Add the approval job between the build and the publisher, so that nobody is
+asked to approve a release that does not build. Use an approval
+environment different from `release`; see
+[Wait for approval before a release](#wait-for-approval-before-a-release).
+Do not add a workflow-level concurrency group that queues runs while the
+approval job waits. A waiting run would block every later run. `publish-npm`
+queues its own work without cancellation. Without the approval job, queue
+main pushes with a workflow-level concurrency group (`cancel-in-progress:
+false`, `queue: max`).
+
+```yaml
+name: Release
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  plan:
+    permissions:
+      contents: read
+    uses: uinaf/.github/.github/workflows/plan-track.yml@<sha>
+    with:
+      npm: true
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.version != ''
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      package-id: ${{ steps.upload.outputs.artifact-id }}
+      digest: ${{ steps.sums.outputs.digest }}
+    steps:
+      - uses: actions/checkout@<sha> # vX.Y.Z
+        with:
+          persist-credentials: false
+      - name: Build archives into payload/
+        run: pnpm run pack:npm
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+      - name: Write SHA512SUMS and digest
+        id: sums
+        run: |
+          cd payload
+          shasum -a 512 *.tgz > SHA512SUMS
+          echo "digest=$(shasum -a 512 SHA512SUMS | awk '{print $1}')" >> "$GITHUB_OUTPUT"
+      - id: upload
+        uses: actions/upload-artifact@<sha> # vX.Y.Z
+        with:
+          name: package-${{ github.run_attempt }}
+          path: payload
+          if-no-files-found: error
+
+  approve:
+    needs: [plan, build]
+    if: needs.plan.outputs.version != ''
+    permissions:
+      actions: read
+      contents: read
+    uses: uinaf/.github/.github/workflows/approve-release.yml@<sha>
+    with:
+      environment: release-approval
+      version: ${{ needs.plan.outputs.version }}
+      notes-id: ${{ needs.plan.outputs.notes-id }}
+
+  publish:
+    needs: [plan, build, approve]
+    if: needs.plan.outputs.version != ''
+    permissions:
+      contents: write
+      id-token: write
+    uses: uinaf/.github/.github/workflows/publish-npm.yml@<sha>
+    with:
+      policy: ${{ needs.plan.outputs.policy }}
+      notes-id: ${{ needs.plan.outputs.notes-id }}
+      package-id: ${{ needs.build.outputs.package-id }}
+      binding: ${{ needs.plan.outputs.binding }}
+      version: ${{ needs.plan.outputs.version }}
+      previous: ${{ needs.plan.outputs.previous }}
+      notes-digest: ${{ needs.plan.outputs.notes-digest }}
+      digest: ${{ needs.build.outputs.digest }}
+```
+
+Replace `pnpm run pack:npm` with your pack command. It must write the archives
+to `payload/` with the planned version. For one package, write
+`payload/package.tgz` and compute `digest` from that file instead.
 
 ## Sign a macOS binary
 

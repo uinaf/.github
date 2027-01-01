@@ -2,6 +2,11 @@ name: Plan a Wax track
 
 on:
   workflow_call:
+    inputs:
+      npm:
+        description: Plan an npm package or group with the npm owner policy
+        type: boolean
+        default: false
     outputs:
       policy:
         value: ${{ jobs.plan.outputs.policy }}
@@ -26,7 +31,7 @@ jobs:
     permissions:
       contents: read
     outputs:
-      policy: ${{ steps.authority.outputs.pin }}
+      policy: ${{ steps.authority.outputs.pin || steps.npm-authority.outputs.pin }}
       previous: ${{ steps.plan.outputs.previous }}
       notes-digest: ${{ steps.plan.outputs.notes_digest }}
       version: ${{ steps.plan.outputs.version }}
@@ -45,17 +50,23 @@ jobs:
           path: tools
           sparse-checkout: release
           persist-credentials: false
-      - uses: uinaf/wax/setup/pinned@9866f891f4dbb0eac1fb2260cd1608d710605fad # Wax 1.2.2
+      - uses: uinaf/wax/setup/pinned@0b2a88b3e201ee4a6cc7c7c7a2ef71b21bd495cc # Wax 1.5.0
       - id: authority
+        if: ${{ !inputs.npm }}
         run: node tools/release/track-policy.ts
         env:
           GH_TOKEN: ${{ github.token }}
           POLICY: sha256:6b9c69c0abbd4cd6b16c8c9d6429a2c8b7648c2ac013ca9c07f5fa0e93ec5071
+      - id: npm-authority
+        if: ${{ inputs.npm }}
+        run: node tools/release/npm-policy.ts
+        env:
+          GH_TOKEN: ${{ github.token }}
       - id: plan
         run: wax plan-track stable project "$POLICY"
         env:
           GH_TOKEN: ${{ github.token }}
-          POLICY: ${{ steps.authority.outputs.pin }}
+          POLICY: ${{ steps.authority.outputs.pin || steps.npm-authority.outputs.pin }}
       - id: upload
         if: steps.plan.outputs.version != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
