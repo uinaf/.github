@@ -72,7 +72,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
       - if: github.event_name == 'pull_request'
-        uses: uinaf/wax/setup/pinned@9866f891f4dbb0eac1fb2260cd1608d710605fad # Wax 1.2.2
+        uses: uinaf/wax/setup/pinned@0b2a88b3e201ee4a6cc7c7c7a2ef71b21bd495cc # Wax 1.5.0
       - if: github.event_name == 'pull_request'
         run: test "$(wax --version)" = "wax $(sed -n 's/^const version = "\([^"]*\)";$/\1/p' scripts/wax.ts)"
       - if: github.event_name == 'pull_request'
