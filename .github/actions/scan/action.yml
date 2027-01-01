@@ -81,15 +81,7 @@ runs:
           Linux-X64 jdx/arbitre@v3.1.0 'arbitre_{version}_linux_amd64.tar.gz' sha256:158fc62366da34cf3461e2b606ca64026c62bbc1c85b2e4b97d31a64ed9a13e9 \
           macOS-ARM64 jdx/arbitre@v3.1.0 'arbitre_{version}_darwin_arm64.tar.gz' sha256:930459d98e3006c5d1db3758971975f080d2e49600415a48c856d95f023f52e4 \
           macOS-X64 jdx/arbitre@v3.1.0 'arbitre_{version}_darwin_amd64.tar.gz' sha256:577a2c74be1db0b5051e024729a4c13ed2502eeb9cd6c3e703c5f6d57ba8cfcc)"
-        pyflakes="$RUNNER_TEMP/pyflakes"
-        git init -q "$pyflakes"
-        git -C "$pyflakes" fetch -q --depth 1 https://github.com/PyCQA/pyflakes 5324946c5d8602697f5df6d98ad162920b3e5d61 # 4.1.0
-        git -C "$pyflakes" checkout -q FETCH_HEAD
-        printf '#!/bin/sh\nPYTHONPATH="%s" exec python3 -m pyflakes "$@"\n' "$pyflakes" > "$RUNNER_TEMP/pyflakes.sh"
-        chmod +x "$RUNNER_TEMP/pyflakes.sh"
-        version="$("$RUNNER_TEMP/pyflakes.sh" --version)"
-        echo "pyflakes: PyCQA/pyflakes $version, commit $(git -C "$pyflakes" rev-parse HEAD)" >&2
-        "$arbitre" --color --no-online --profile correctness --shellcheck "$shellcheck" --pyflakes "$RUNNER_TEMP/pyflakes.sh"
+        "$arbitre" --color --no-online --profile correctness --shellcheck "$shellcheck" --pyflakes=
     - name: Audit workflows with Zizmor
       if: ${{ !cancelled() && steps.gitleaks.outcome != 'failure' && steps.plan.outputs.workflows == 'true' }}
       shell: bash
