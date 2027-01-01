@@ -742,3 +742,24 @@ test("the README group example never reuses an artifact name of the shared workf
   assert.equal(names.length, 3);
   assert.equal(new Set(names).size, names.length, names.join(", "));
 });
+
+test("the tag waits for the npm check, which has the same identity as the upload", () => {
+  const { preflight, tag, npm } = workflow().jobs;
+  assert.deepEqual([preflight.environment, preflight.permissions], [npm.environment, npm.permissions]);
+  const packages = JSON.stringify(["@grove/fern", "moss"]);
+  const runs = (job: Job, inputs: Record<string, string>, version: string, result = "success") =>
+    evaluate(job.if!, jobContext(inputs, {}, { package: { outputs: { version, packages } }, preflight: { result } })).coerceString();
+  const env = resolveEnv(step(preflight, "node tools/release/npm-check.ts"),
+    jobContext({}, {}, { package: { outputs: { packages } } }));
+  assert.deepEqual(env, { PACKAGES: packages });
+  assert([tag.needs].flat().includes("preflight"));
+  for (const job of [preflight, tag]) {
+    assert.equal(runs(job, {}, VERSION), "true");
+    assert.equal(runs(job, {}, ""), "false");
+    assert.equal(runs(job, { "track-policy": "sha256:fixture" }, VERSION), "false");
+  }
+  for (const result of ["failure", "skipped"]) assert.equal(runs(tag, {}, VERSION, result), "false");
+  // Archive delivery skips the check and the tag, and still uploads.
+  assert.equal(evaluate(npm.if!.replace("cancelled()", "false"), jobContext({ "track-policy": "sha256:fixture" }, {},
+    { tag: { result: "skipped", outputs: {} } })).coerceString(), "true");
+});
