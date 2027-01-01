@@ -58,6 +58,23 @@ test("only the workflow planner accepts uinaf/.github", (t) => {
   assert.equal(nativePlan([dir, "another/.github", "v1.0.0", head, "cli"]).state, "conflict");
 });
 
+test("the pinned Wax plans an on-demand track from a manual run", plannerOnly, (t) => {
+  const dir = scratch(t);
+  const { git, commit } = history(dir, "uinaf/.github", "cli");
+  commit("chore: baseline");
+  git("tag", "v1.0.0");
+  const pushed = commit("fix: workflow");
+  const plan = (head: string, event: string) => nativePlan([dir, "uinaf/.github", "v1.0.0", head, "cli"], "", false, event);
+  assert.equal(plan(pushed, "workflow_dispatch").state, "conflict");
+  const config = JSON.parse(readFileSync(join(dir, "wax.json"), "utf8"));
+  config.tracks[0].onDemand = true;
+  writeFileSync(join(dir, "wax.json"), JSON.stringify(config));
+  git("add", "wax.json");
+  const head = commit("ci: release on demand");
+  const { state, version } = plan(head, "workflow_dispatch");
+  assert.deepEqual({ state, version }, { state: "planned", version: "1.0.1" });
+});
+
 function scratch(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), "release-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -72,7 +89,7 @@ function sha256(bytes: Buffer) {
   return `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
 }
 
-function nativePlan(args: Parameters<typeof sharedPlan>, fault = "", wrapper = false) {
+function nativePlan(args: Parameters<typeof sharedPlan>, fault = "", wrapper = false, event = "push") {
   const [dir, repository, tag, head, , attempt = "1"] = args;
   const cwd = mkdtempSync(join(dir, "planner-"));
   const gh = join(cwd, "gh");
@@ -87,11 +104,11 @@ function nativePlan(args: Parameters<typeof sharedPlan>, fault = "", wrapper = f
   const command = ["plan-track", "stable", "project"];
   if (repository.endsWith("/.github")) {
     const authority = join(cwd, "authority.json");
-    copyFileSync(join(import.meta.dirname, "authority.json"), authority);
+    writeFileSync(authority, readFileSync(join(import.meta.dirname, "authority.json"), "utf8").replaceAll('"push"', JSON.stringify(event)));
     command.push(sha256(readFileSync(authority)));
   }
   const env = {
-    ...gitEnv(cwd), PATH: `${cwd}:${process.env.PATH}`, GITHUB_REF: "refs/heads/main", GITHUB_EVENT_NAME: "push",
+    ...gitEnv(cwd), PATH: `${cwd}:${process.env.PATH}`, GITHUB_REF: "refs/heads/main", GITHUB_EVENT_NAME: event,
     HEADER_DATE: headerDate, CONFIG: config.toString(), GITHUB_ACTIONS: "true", GITHUB_REPOSITORY_ID: "1328675674",
     GITHUB_WORKFLOW_REF: `${repository}/.github/workflows/release.yml@refs/heads/main`,
     GITHUB_REPOSITORY: repository, GITHUB_SHA: head, GITHUB_RUN_ATTEMPT: attempt, GITHUB_OUTPUT: output,
@@ -116,6 +133,7 @@ function nativePlan(args: Parameters<typeof sharedPlan>, fault = "", wrapper = f
     const raw = readFileSync(binding);
     assert.deepEqual(JSON.parse(raw.toString()), {
       repo: repository, sha: head, tag: `v${parsed.version}`, track: "stable", configuration: sha256(config), notes: hash,
+      ...(JSON.parse(config.toString()).tracks[0].onDemand && { previous: tag }),
     });
     assert.equal(readFileSync(output, "utf8"),
       `existing=1\nprevious=${tag}\nversion=${parsed.version}\nnotes_digest=${hash}\nbinding_digest=${sha256(raw)}\n`);
