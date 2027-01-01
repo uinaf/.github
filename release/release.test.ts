@@ -334,7 +334,7 @@ test("planning and publication use the same independently pinned owner grants", 
   assert(setup >= 0 && setup < copy && copy < plan);
   assert(!steps.some(s => s.uses?.startsWith("actions/setup-node@") || s.run?.includes("install-preview")));
   assert.equal(steps[copy].env?.POLICY, pin);
-  assert.equal(steps[plan].env?.POLICY, "${{ steps.authority.outputs.pin }}");
+  assert.equal(steps[plan].env?.POLICY, "${{ steps.authority.outputs.pin || steps.npm-authority.outputs.pin }}");
   const publisher = jobs("publish-track");
   for (const job of [publisher.prepare, jobs("verify").verify]) {
     assert(job.steps.some(step => step.uses === steps[setup].uses));
@@ -772,7 +772,7 @@ test("npm jobs verify the same Wax pin before using the owner's grant and packag
     const { steps } = npm[job];
     const install = steps.findIndex(s => s.uses === pin);
     const policy = steps.findIndex(s => s.run === "node tools/release/npm-policy.ts");
-    const args = job === "package" ? "" : ' "$POLICY" "$BINDING"';
+    const args = job === "package" ? "" : job === "npm" ? ' "$POLICY" "$BINDING" "$PACKAGE"' : ' "$POLICY" "$BINDING"';
     const run = steps.findIndex(s => s.run === `wax ${command}${args}`);
     assert(install >= 0 && install < run && policy >= 0 && policy < run, job);
     assert.equal(steps.some(s => s.uses?.startsWith("actions/setup-node@")), job === "package" || job === "npm", job);
@@ -811,15 +811,17 @@ function uploadCommand() {
   assert.deepEqual(job.env, { RESERVED_ATTEMPT: "${{ needs.tag.outputs.attempt }}" });
   const [decision, upload] = job.steps.slice(-2);
   assert.equal(decision.id, "decide");
-  assert.equal(decision.run, 'wax decide-npm "$POLICY" "$BINDING"');
+  assert.equal(decision.run, 'wax decide-npm "$POLICY" "$BINDING" "$PACKAGE"');
   assert.equal(decision.env.BINDING, "${{ needs.package.outputs.binding }}");
   assert.equal(decision.env.GH_TOKEN, "${{ github.token }}");
+  assert.equal(decision.env.PACKAGE, "${{ matrix.package }}");
   assert.deepEqual(upload, {
     name: "Publish tested npm archive",
     if: "steps.decide.outputs.state == 'eligible'",
-    run: "npm publish ./payload/package.tgz --ignore-scripts --access public --provenance",
+    run: 'npm publish "$FILE" --ignore-scripts --access public --provenance',
+    env: { FILE: "${{ steps.decide.outputs.file || './payload/package.tgz' }}" },
   });
-  return upload.run.split(" ").slice(1);
+  return ["./payload/package.tgz", "--ignore-scripts", "--access", "public", "--provenance"];
 }
 
 function runNpm(cwd: string, env: NodeJS.ProcessEnv, policy: string, binding: string) {

@@ -23,6 +23,8 @@ export function delivery(env: NodeJS.ProcessEnv, verify = verifyBuild) {
   const matches = grants.filter((g: { operation: string; repo: string }) =>
     g.operation === "npm" && g.repo === binding.repo);
   assert.equal(matches.length, 1);
+  assert(!Array.isArray(matches[0].packages) && matches[0].package,
+    "delivery supports one npm package; use ready archives for a group");
   verifyArchive("tested/package.tgz", matches[0].package, { VERSION, PREVIOUS, DIGEST });
   verify(binding.repo, binding.sha, matches[0].workflow);
   copyFileSync("tested/package.tgz", "package.tgz");

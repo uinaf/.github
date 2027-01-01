@@ -8,11 +8,13 @@ export function packageTarget(repository: string, config: unknown, policy = read
   assert("tracks" in config && Array.isArray(config.tracks));
   const tracks = config.tracks.filter(track => track.name === "stable");
   assert.equal(tracks.length, 1);
+  assert(!Array.isArray(tracks[0].packages), "packageTarget supports one npm package; use ready archives for a group");
   const { package: name, packageDirectory: directory = "." } = tracks[0];
   const { grants } = JSON.parse(policy.toString("utf8"));
   const matches = grants.filter((g: Record<string, unknown>) =>
     g.repo === repository && g.track === "stable" && g.operation === "npm");
   assert.equal(matches.length, 1, "Missing or ambiguous npm grant");
+  assert(!Array.isArray(matches[0].packages), "packageTarget supports one npm package; use ready archives for a group");
   assert.equal(name, matches[0].package);
   assert(typeof name === "string" && /^(@[a-z0-9_][a-z0-9_.-]*\/)?[a-z0-9_][a-z0-9_.-]*$/.test(name));
   if (Object.hasOwn(tracks[0], "packageDirectory")) {

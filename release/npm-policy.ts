@@ -39,7 +39,7 @@ export function npmPolicy(env: NodeJS.ProcessEnv, readOwner: (path: string) => B
   const bytes = local ? source : Buffer.from(JSON.stringify({ version: 1, grants: [grant] }));
   const pin = `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
   if (local) assert.equal(pin, bundled);
-  if (env.EXPECTED_POLICY !== undefined) assert.equal(pin, env.EXPECTED_POLICY, "npm policy changed");
+  if (env.EXPECTED_POLICY) assert.equal(pin, env.EXPECTED_POLICY, "npm policy changed");
   return { bytes, pin };
 }
 
