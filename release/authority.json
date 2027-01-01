@@ -83,8 +83,7 @@
       "destination": "",
       "target": "",
       "targetId": 0,
-      "path": "",
-      "firstRelease": true
+      "path": ""
     },
     {
       "repo": "uinaf/slopwake",
