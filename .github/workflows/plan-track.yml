@@ -7,10 +7,6 @@ on:
         description: Plan an npm package or group with the npm owner policy
         type: boolean
         default: false
-      manual:
-        description: Also plan manual runs on main. Needs onDemand in wax.json and workflow_dispatch grants.
-        type: boolean
-        default: false
     outputs:
       policy:
         value: ${{ jobs.plan.outputs.policy }}
@@ -29,9 +25,10 @@ permissions: {}
 
 jobs:
   plan:
+    # A manual run always starts. A mistake then fails instead of being skipped.
     if: >-
-      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'workflow_dispatch' && inputs.manual)
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -44,11 +41,6 @@ jobs:
       binding: ${{ steps.plan.outputs.binding_digest }}
       notes-id: ${{ steps.upload.outputs.artifact-id }}
     steps:
-      - name: Require main
-        if: github.ref != 'refs/heads/main'
-        run: |
-          echo "::error::Only a run on main can release. Use: gh workflow run WORKFLOW --ref main"
-          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: project
@@ -80,7 +72,7 @@ jobs:
           POLICY: ${{ steps.authority.outputs.pin || steps.npm-authority.outputs.pin }}
       - name: Say that there is nothing to release
         if: github.event_name == 'workflow_dispatch' && steps.plan.outputs.version == ''
-        run: echo "::notice::Nothing to release since the last release."
+        run: echo "::notice::Nothing to release since the last release. If npm or Homebrew failed in that release, re-run the failed jobs of its run."
       - id: upload
         if: steps.plan.outputs.version != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

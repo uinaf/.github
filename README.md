@@ -167,19 +167,20 @@ gh workflow run release.yml --ref main
 ```
 
 The run releases its own commit. Conventional Commits still give the version.
-This works for a GitHub release, an npm package delivered with `track-policy`
-and a Homebrew formula. Npm-only tracks, casks and `sign-app.yml` still need a push.
+This works for a GitHub release, a signed app, an npm package delivered with
+`track-policy`, a Homebrew formula and a cask. Npm-only tracks still need a push.
 
 1. Set `"onDemand": true` on the track in `wax.json`. See
    [Wax's rules](https://github.com/uinaf/wax/blob/main/docs/reference.md#start-a-release-by-hand).
-2. Call `plan-track.yml` with `manual: true`. Without it, a manual run skips
-   the plan as before, so a manual CI run never releases.
-3. Pass the planner's `policy` to every publisher.
+2. Add `workflow_dispatch` to the workflow's triggers. If people also start
+   this workflow by hand for other reasons, limit the plan job to pushes until
+   the grants change.
+3. Pass the planner's `policy` to every publisher, also in `uinaf`.
 4. In the owner grants, set `"event": "workflow_dispatch"` on all grants of
    the track in one change. Pushes cannot release after that. Do this while
    no release runs: a changed grant stops a running release.
 5. If the tap App uses workload federation, its policy must also accept
-   `workflow_dispatch` events for this caller. Otherwise the formula update
+   `workflow_dispatch` events for this caller. Otherwise the tap update
    fails after the release is public.
 
 ```yaml
@@ -191,16 +192,16 @@ jobs:
     permissions:
       contents: read
     uses: uinaf/.github/.github/workflows/plan-track.yml@<sha>
-    with:
-      manual: true
 ```
 
-A run on another branch or on a tag fails. A run with nothing to release
-succeeds and says so in a notice. Serialize the whole workflow, so that a
-second run is planned after the first one. With an
-[approval job](#wait-for-approval-before-a-release), do not: a waiting run
-would block its replacement. Wax then refuses a second run that was planned
-before the first one released. Start a new run.
+A run on another branch or on a tag fails, and so does a run with a missing
+`policy`. A run with nothing to release succeeds and says so in a notice. If
+npm or Homebrew failed after the release became public, re-run the failed jobs
+of that run. A new run finds nothing to release.
+
+Serialize the whole workflow, so that a second run is planned after the first
+one. Leave out the [approval job](#wait-for-approval-before-a-release): it runs
+on pushes only, and here the person who starts the run approves it.
 
 ## Update a CLI formula
 
@@ -302,7 +303,7 @@ GITHUB_REPOSITORY=uinaf/.github GITHUB_SHA=82afc821f81e1d022a4e71f7eefe702917242
 
 ## Sign a macOS App
 
-Call [sign-app](.github/workflows/sign-app.yml) from a protected push to `main`.
+Call [sign-app](.github/workflows/sign-app.yml) from a protected push to `main` or a manual run on `main`.
 The caller uploads only `unsigned.zip` and supplies its artifact ID, ZIP SHA-256,
 stable version, expected Apple `team`, protected `environment` (default
 `release`) and JSON `profile`. For example:

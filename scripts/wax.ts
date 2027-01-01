@@ -129,11 +129,12 @@ if (import.meta.main && process.argv[2] === "install-preview") {
       }
     } else if (tap) {
       assert.equal(process.argv.length, 4);
-      assert(process.argv[2] === "formula" || process.env.GITHUB_EVENT_NAME === "push");
-      // An isolated tap review has no binding.
-      if (process.env.GITHUB_EVENT_NAME === "push" || process.env.BINDING) {
-        const { POLICY, BINDING } = process.env;
-        assert(POLICY && BINDING);
+      const { POLICY, BINDING } = process.env;
+      // Only an isolated tap review has no binding.
+      assert(BINDING || (process.argv[2] === "formula" && process.env.GITHUB_WORKFLOW_REF?.includes("/formula.yml@")),
+        "Pass the binding output of plan-track to this workflow");
+      if (BINDING) {
+        assert(POLICY);
         for (const file of ["notes.md", "binding.json"]) copyFileSync(join("payload", file), file);
         execFileSync("wax", [process.argv[2], process.argv[3], POLICY, BINDING], { stdio: "inherit", timeout: 480_000 });
       } else if (process.argv[3] === "reject-peer") {

@@ -34,9 +34,10 @@ concurrency:
 
 jobs:
   package:
+    # A manual run always starts. A mistake then fails instead of being skipped.
     if: >-
-      github.ref == 'refs/heads/main' &&
-      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.track-policy != ''))
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:

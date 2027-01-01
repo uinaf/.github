@@ -8,7 +8,7 @@ on:
         required: false
     inputs:
       policy:
-        description: Planner policy digest. Required outside uinaf.
+        description: Planner policy digest. Required outside uinaf and on a manual run.
         type: string
       smoke:
         description: Caller script that checks the installed app. Gets its path and version.
@@ -34,11 +34,13 @@ permissions: {}
 
 jobs:
   prepare:
+    # A manual run always starts. A mistake then fails instead of being skipped.
     if: >-
-      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      ((github.repository_owner != 'uinaf' && inputs.policy != '') ||
-       (github.repository == 'uinaf/slopwake' && github.repository_id == '1330848886' &&
-        github.workflow_ref == 'uinaf/slopwake/.github/workflows/release.yml@refs/heads/main'))
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+       ((github.repository_owner != 'uinaf' && inputs.policy != '') ||
+        (github.repository == 'uinaf/slopwake' && github.repository_id == '1330848886' &&
+         github.workflow_ref == 'uinaf/slopwake/.github/workflows/release.yml@refs/heads/main')))
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
@@ -46,7 +48,7 @@ jobs:
       contents: read
       attestations: read
     env:
-      POLICY: sha256:6b9c69c0abbd4cd6b16c8c9d6429a2c8b7648c2ac013ca9c07f5fa0e93ec5071
+      POLICY: &pin sha256:6b9c69c0abbd4cd6b16c8c9d6429a2c8b7648c2ac013ca9c07f5fa0e93ec5071
       BINDING: ${{ inputs.binding }}
       VERSION: ${{ inputs.version }}
     outputs:
@@ -119,6 +121,8 @@ jobs:
     timeout-minutes: 15
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
+      POLICY: *pin
+      BINDING: ${{ inputs.binding }}
       TAP: ${{ needs.prepare.outputs.tap }}
       CASK: ${{ needs.prepare.outputs.tap }}/${{ github.event.repository.name }}
     permissions:
@@ -166,7 +170,7 @@ jobs:
     env:
       TAP_REPOSITORY: ${{ needs.prepare.outputs.destination }}
       TAP_ID: ${{ needs.prepare.outputs.target-id }}
-      POLICY: sha256:6b9c69c0abbd4cd6b16c8c9d6429a2c8b7648c2ac013ca9c07f5fa0e93ec5071
+      POLICY: *pin
       BINDING: ${{ inputs.binding }}
       VERSION: ${{ inputs.version }}
     steps:
@@ -245,6 +249,8 @@ jobs:
     timeout-minutes: 15
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
+      POLICY: *pin
+      BINDING: ${{ inputs.binding }}
       TAP: ${{ needs.prepare.outputs.tap }}
       CASK: ${{ needs.prepare.outputs.tap }}/${{ github.event.repository.name }}
     permissions:

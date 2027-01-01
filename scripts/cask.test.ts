@@ -12,6 +12,12 @@ const version = "1.2.3";
 const file = "Casks/slopwake.rb";
 const bytes = Buffer.from('cask "slopwake" do\n  version "1.2.3"\nend\n');
 
+// What a release passes. An isolated tap review passes neither.
+const planned = {
+  POLICY: `sha256:${createHash("sha256").update(readFileSync(new URL("../release/authority.json", import.meta.url))).digest("hex")}`,
+  BINDING: "sha256:fixture",
+};
+
 function scratch(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), "cask-test-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -28,12 +34,14 @@ test("only one signed artifact from the exact main release caller", () => {
     GITHUB_SHA: sha,
     VERSION: version,
     ARTIFACT_ID: "123",
+    ...planned,
   };
   check(env);
   for (const change of [
-    { GITHUB_REPOSITORY: "fork/slopwake" }, { GITHUB_REPOSITORY_ID: "1" }, { GITHUB_EVENT_NAME: "workflow_dispatch" },
+    { GITHUB_REPOSITORY: "uinaf/fork" }, { GITHUB_REPOSITORY_ID: "1" }, { GITHUB_EVENT_NAME: "workflow_dispatch" },
     { GITHUB_REF: "refs/heads/Main" }, { GITHUB_WORKFLOW_REF: env.GITHUB_WORKFLOW_REF.replace("release", "ci") },
     { GITHUB_SHA: "main" }, { VERSION: "v1.2.3" }, { ARTIFACT_ID: "0" }, { ARTIFACT_ID: "1,2" },
+    { BINDING: "" }, { POLICY: "sha256:other" },
   ]) assert.throws(() => check({ ...env, ...change }), assert.AssertionError);
   assert.deepEqual(caskRoute(env), { tap: "uinaf/tap", file });
 });
@@ -109,6 +117,7 @@ test("formula checks bind each caller to its own tap and command", () => {
     ["altaywtf/homebrew-wax-canary", "1514727698", "altaywtf/wax-canary", "wax-canary", "workflow_dispatch", "formula"],
   ]) {
     const env = { GITHUB_REPOSITORY: repo, GITHUB_REPOSITORY_ID: id, TAP: tap, TOOL: tool,
+      ...(event === "push" && planned),
       GITHUB_EVENT_NAME: event, GITHUB_WORKFLOW_REF: `${repo}/.github/workflows/${workflow}.yml@refs/heads/main` };
     assert.equal(formulaPath(env), `Formula/${tool}.rb`);
     for (const swap of [{ GITHUB_REPOSITORY_ID: "1" }, { GITHUB_EVENT_NAME: "pull_request" },
@@ -120,39 +129,44 @@ test("formula checks bind each caller to its own tap and command", () => {
   }
 });
 
-test("a manual release reads its formula from the owner grants and passes the binding to Wax", (t) => {
+test("a manual release reads its formula and cask from the owner grants and passes the binding to Wax", (t) => {
   const root = scratch(t);
   const repo = "example/mill";
   const workflow = `${repo}/.github/workflows/release.yml`;
   const grant = (operation: string, event: string) => ({
     repo, repositoryId: 42, track: "stable", workflow: "release.yml", event, signer: workflow, operation,
-    ...(operation === "formula" && { target: "example/homebrew-tap", targetId: 24, path: "Formula/mill.rb" }),
+    ...(operation !== "publish" && { target: "example/homebrew-tap", targetId: 24, path: operation === "cask" ? "Casks/mill.rb" : "Formula/mill.rb" }),
   });
-  const grants = (event: string) => JSON.stringify({ version: 1, grants: [grant("publish", event), grant("formula", event)] });
+  const grants = (event: string) => JSON.stringify({ version: 1, grants: ["publish", "formula", "cask"].map(operation => grant(operation, event)) });
   writeFileSync(join(root, "gh"), '#!/bin/sh\ncat "$OWNER"\n', { mode: 0o755 });
   writeFileSync(join(root, "wax"), '#!/bin/sh\necho "$@"\ncat binding.json notes.md\n', { mode: 0o755 });
   mkdirSync(join(root, "payload"));
   for (const name of ["binding.json", "notes.md"]) writeFileSync(join(root, "payload", name), `${name}\n`);
   const env = { PATH: `${root}:${process.env.PATH}`, OWNER: join(root, "owner.json"), GITHUB_REPOSITORY: repo,
-    GITHUB_REPOSITORY_OWNER: "example", GITHUB_REPOSITORY_ID: "42", GITHUB_WORKFLOW_REF: `${workflow}@refs/heads/main`,
+    GITHUB_REPOSITORY_OWNER: "example", GITHUB_REPOSITORY_ID: "42", GITHUB_REF: "refs/heads/main", BINDING: "bound", GITHUB_WORKFLOW_REF: `${workflow}@refs/heads/main`,
     TOOL: "mill", TAP: "example/tap", GITHUB_EVENT_NAME: "workflow_dispatch" };
   const script = (name: string) => new URL(name, import.meta.url).href;
   function path(event: string) {
     writeFileSync(env.OWNER, grants(event));
     const pin = `sha256:${createHash("sha256").update(grants(event)).digest("hex")}`;
     return spawnSync(process.execPath, ["--input-type=module", "-e",
-      `import { formulaPath } from ${JSON.stringify(script("cask.ts"))}; console.log(formulaPath(process.env))`],
+      `import { caskRoute, formulaPath } from ${JSON.stringify(script("cask.ts"))};
+       console.log(formulaPath(process.env), caskRoute(process.env).file)`],
       { cwd: root, encoding: "utf8", env: { ...env, EXPECTED_POLICY: pin } });
   }
-  assert.equal(path("workflow_dispatch").stdout, "Formula/mill.rb\n");
+  assert.equal(path("workflow_dispatch").stdout, "Formula/mill.rb Casks/mill.rb\n");
   assert.notEqual(path("push").status, 0);
-  const wax = spawnSync(process.execPath, [join(import.meta.dirname, "wax.ts"), "formula", "prepare"],
-    { cwd: root, encoding: "utf8", env: { ...env, POLICY: "pin", BINDING: "bound" } });
-  assert.equal(wax.stdout, "formula prepare pin bound\nbinding.json\nnotes.md\n", wax.stderr);
+  for (const kind of ["formula", "cask"]) {
+    const wax = (binding: string) => spawnSync(process.execPath, [join(import.meta.dirname, "wax.ts"), kind, "prepare"],
+      { cwd: root, encoding: "utf8", env: { ...env, POLICY: "pin", BINDING: binding } });
+    assert.equal(wax("bound").stdout, `${kind} prepare pin bound\nbinding.json\nnotes.md\n`, wax("bound").stderr);
+    assert.match(wax("").stderr, /Pass the binding output of plan-track/);
+  }
 });
 
 test("formula audit and installation use the reviewed bytes at the expected tap revision", (t) => {
   const root = scratch(t);
+  const env = { ...planned, GITHUB_REPOSITORY: "uinaf/recall", GITHUB_REPOSITORY_ID: "1504695109" };
   const git = (...args: string[]) => execFileSync("git", ["-C", root, ...args], { encoding: "utf8" }).trim();
   git("init", "-q");
   mkdirSync(join(root, "Formula"));
@@ -167,21 +181,21 @@ test("formula audit and installation use the reviewed bytes at the expected tap 
       return git("rev-parse", "HEAD");
     };
     const base = commit();
-    assert.throws(() => checkoutFormula(root, "main", proposal, path, "audit-formula"), assert.AssertionError);
-    assert.throws(() => checkoutFormula(root, base, proposal, "Formula/other.rb", "audit-formula"), assert.AssertionError);
+    assert.throws(() => checkoutFormula(root, "main", proposal, path, "audit-formula", env), assert.AssertionError);
+    assert.throws(() => checkoutFormula(root, base, proposal, "Formula/other.rb", "audit-formula", env), assert.AssertionError);
     assert.equal(readFileSync(target, "utf8"), "original\n");
-    checkoutFormula(root, base, proposal, path, "audit-formula");
+    checkoutFormula(root, base, proposal, path, "audit-formula", env);
     const pushed = commit();
     writeFileSync(target, "newer\n");
     commit();
-    checkoutFormula(root, pushed, proposal, path, "smoke-formula");
+    checkoutFormula(root, pushed, proposal, path, "smoke-formula", env);
     assert.equal(git("rev-parse", "HEAD"), pushed);
-    assert.throws(() => checkoutFormula(root, base, proposal, path, "smoke-formula"), assert.AssertionError);
-    checkoutFormula(root, base, proposal, path, "audit-formula");
+    assert.throws(() => checkoutFormula(root, base, proposal, path, "smoke-formula", env), assert.AssertionError);
+    checkoutFormula(root, base, proposal, path, "audit-formula", env);
     git("restore", path);
     rmSync(target);
     symlinkSync("../other.rb", target);
-    assert.throws(() => checkoutFormula(root, pushed, proposal, path, "audit-formula"), /Unexpected changes/);
+    assert.throws(() => checkoutFormula(root, pushed, proposal, path, "audit-formula", env), /Unexpected changes/);
     git("restore", path);
   }
 });

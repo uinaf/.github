@@ -5,7 +5,7 @@ node = "26.15.1"
 
 [tasks.verify-pins]
 description = "Fail when one tool's pins name different versions"
-sources = ["mise.toml", ".github/**/*.yml", ".github/**/*.yaml"]
+sources = ["mise.toml", "scripts/wax.ts", ".github/**/*.yml", ".github/**/*.yaml"]
 run = '''
 status=0
 for tool in gitleaks arbitre shellcheck pyflakes zizmor; do
@@ -15,6 +15,15 @@ for tool in gitleaks arbitre shellcheck pyflakes zizmor; do
     status=1
   fi
 done
+pins="$(grep -hoE 'uinaf/wax/setup/pinned@[0-9a-f]{40} # Wax .+' .github/workflows/*.yml | sort -u)"
+wax="$(sed -n 's/^const version = "\(.*\)";$/\1/p' scripts/wax.ts)"
+case "$pins" in
+  *"
+"*) status=1 ;;
+  *" # Wax $wax") ;;
+  *) status=1 ;;
+esac
+[ "$status" = 0 ] || printf 'wax pins: workflows use\n%s\nscripts/wax.ts uses %s\n' "$pins" "$wax" >&2
 exit "$status"
 '''
 

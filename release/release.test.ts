@@ -255,7 +255,8 @@ const npmTest = { skip: !npmWax && !previewEnabled && "Set WAX_NPM or WAX_PREVIE
 test("external tracks bind each delivery to the caller, policy, tap and formula", () => {
   const repo = "example/mill";
   const signer = `${repo}/.github/workflows/ci.yml`;
-  const env = { GITHUB_REPOSITORY: repo, GITHUB_REPOSITORY_ID: "42", GITHUB_WORKFLOW_REF: `${signer}@refs/heads/main` };
+  const env = { GITHUB_REPOSITORY: repo, GITHUB_REPOSITORY_ID: "42", GITHUB_WORKFLOW_REF: `${signer}@refs/heads/main`,
+    GITHUB_REF: "refs/heads/main", GITHUB_EVENT_NAME: "push" };
   const publish = { repo, repositoryId: 42, track: "stable", workflow: "ci.yml", event: "push", operation: "publish", signer };
   const npm = { ...publish, operation: "npm", package: "@example/mill", signer: "uinaf/.github/.github/workflows/publish-npm.yml" };
   const formula = { ...publish, operation: "formula", target: "example/homebrew-tap", targetId: 24, path: "Formula/mill.rb" };
@@ -289,71 +290,88 @@ test("external tracks bind each delivery to the caller, policy, tap and formula"
   assert.equal(live({ ...caller, event_name: "pull_request" }, route), null);
   const manual = { ...caller, event_name: "workflow_dispatch" };
   assert.equal(live(manual, route)?.writer, formula.target);
-  assert.equal(live({ ...manual, ref: "refs/heads/topic" }, route), null);
   assert.equal(live({ ...manual, repository: "uinaf/mill" }, route), null);
 
-  const dispatched = [publish, npm, formula].map(grant => ({ ...grant, event: "workflow_dispatch" }));
-  const policy = trackPolicy(env, read(...dispatched));
+  const dispatched = [publish, npm, formula, cask].map(grant => ({ ...grant, event: "workflow_dispatch" }));
+  const run = { ...env, GITHUB_EVENT_NAME: "workflow_dispatch" };
+  const policy = trackPolicy(run, read(...dispatched));
   assert.equal(policy.targetId, "24");
-  assert.deepEqual(npmPolicy({ ...env, TRACK_POLICY: policy.pin }, read(...dispatched)), policy);
-  // A grant that changes its event during a run stops that run.
-  assert.throws(() => trackPolicy(writer, read(...dispatched)), /Release grants changed/);
-  for (const index of [0, 1, 2])
-    assert.throws(() => trackPolicy(env, read(...dispatched.with(index, { ...dispatched[index], event: "push" }))), /same event/);
-  for (const event of ["schedule", "pull_request", ""]) assert.throws(() => trackPolicy(env, read({ ...publish, event })));
-  assert.throws(() => trackPolicy(env, read(dispatched[0], { ...cask, event: "workflow_dispatch" })));
+  assert.deepEqual(npmPolicy({ ...run, TRACK_POLICY: policy.pin }, read(...dispatched)), policy);
+  for (const index of dispatched.keys())
+    for (const event of ["push", "schedule", "pull_request", ""])
+      assert.throws(() => trackPolicy(run, read(...dispatched.with(index, { ...dispatched[index], event }))), /expects another event/);
+  assert.throws(() => trackPolicy(env, read(...dispatched)), /expects another event/);
 });
 
-test("only callers that ask for it release from a manual run, and only on main", () => {
-  type Step = { name?: string; if?: string; run?: string };
-  function job(workflow: string, name: string) {
+test("a manual run starts every release workflow and then fails on a mistake", () => {
+  type Step = { if?: string; run?: string };
+  function jobs(workflow: string) {
     const source = readFileSync(join(import.meta.dirname, `../.github/workflows/${workflow}.yml`), "utf8");
-    return (load(source) as { jobs: Record<string, { if: string; steps: Step[] }> }).jobs[name];
+    return (load(source) as { jobs: Record<string, { if: string; steps: Step[] }> }).jobs;
   }
-  function runs(expression: string, event_name: string, ref: string, inputs: object, version = "") {
+  function runs(expression: string, event_name: string, ref: string, version = "") {
     const context: data.Dictionary = JSON.parse(JSON.stringify({
-      github: { event_name, ref }, inputs, steps: { plan: { outputs: { version } } },
+      github: { event_name, ref, repository: "example/mill", repository_owner: "example" },
+      inputs: { policy: "sha256:fixture" }, steps: { plan: { outputs: { version } } },
     }), data.reviver);
     const { tokens } = new Lexer(expression).lex();
     return new Evaluator(new Parser(tokens, ["github", "inputs", "steps"], []).parse(), context).evaluate().coerceString() === "true";
   }
   const main = "refs/heads/main";
-  const plan = job("plan-track", "plan");
-  for (const manual of [true, false]) {
-    assert.equal(runs(plan.if, "push", main, { manual }), true);
-    assert.equal(runs(plan.if, "push", "refs/heads/topic", { manual }), false);
-    assert.equal(runs(plan.if, "workflow_dispatch", main, { manual }), manual);
-    assert.equal(runs(plan.if, "schedule", main, { manual }), false);
-  }
-  // A manual run elsewhere must fail. A skipped job would look like success.
-  const [guard] = plan.steps;
-  for (const ref of ["refs/heads/topic", "refs/tags/v1.0.0", "refs/tags/main"]) {
-    assert.equal(runs(plan.if, "workflow_dispatch", ref, { manual: true }), true);
-    assert.equal(runs(guard.if ?? "", "workflow_dispatch", ref, {}), true);
-  }
-  assert.equal(runs(guard.if ?? "", "workflow_dispatch", main, {}), false);
-  assert.equal(spawnSync("bash", ["-e", "-c", guard.run ?? ""]).status, 1);
-  const notice = plan.steps.find(step => step.run?.includes("Nothing to release"))?.if ?? "";
-  assert.equal(runs(notice, "workflow_dispatch", main, {}), true);
-  assert.equal(runs(notice, "workflow_dispatch", main, {}, "1.2.3"), false);
-  assert.equal(runs(notice, "push", main, {}), false);
-  for (const name of ["check", "approve"]) {
-    const { if: gate } = job("approve-release", name);
-    for (const event of ["push", "workflow_dispatch"]) {
-      assert.equal(runs(gate, event, main, {}), true);
-      assert.equal(runs(gate, event, "refs/heads/topic", {}), false);
-    }
-    assert.equal(runs(gate, "pull_request", main, {}), false);
-  }
-  for (const [workflow, name, input] of [["publish-track", "prepare", "policy"], ["publish-npm", "package", "track-policy"]]) {
-    const { if: gate } = job(workflow, name);
-    for (const pin of ["sha256:fixture", ""]) {
-      assert.equal(runs(gate, "push", main, { [input]: pin }), true);
-      assert.equal(runs(gate, "workflow_dispatch", main, { [input]: pin }), pin !== "");
-      assert.equal(runs(gate, "workflow_dispatch", "refs/heads/topic", { [input]: pin }), false);
-      assert.equal(runs(gate, "pull_request", main, { [input]: pin }), false);
+  const others = ["refs/heads/topic", "refs/tags/v1.0.0", "refs/tags/main"];
+  for (const [workflow, name] of [["plan-track", "plan"], ["publish-track", "prepare"], ["publish-npm", "package"],
+    ["audit-formula", "prepare"], ["update-cask", "prepare"]]) {
+    const { if: gate } = jobs(workflow)[name];
+    for (const ref of [main, ...others]) {
+      assert.equal(runs(gate, "push", ref), ref === main, workflow);
+      // A skipped job would look like success.
+      assert.equal(runs(gate, "workflow_dispatch", ref), true, workflow);
+      for (const event of ["pull_request", "schedule"]) assert.equal(runs(gate, event, ref), false, workflow);
     }
   }
+  const notice = jobs("plan-track").plan.steps.find(step => step.run?.includes("Nothing to release"))?.if ?? "";
+  assert.equal(runs(notice, "workflow_dispatch", main), true);
+  assert.equal(runs(notice, "workflow_dispatch", main, "1.2.3"), false);
+  assert.equal(runs(notice, "push", main), false);
+  // Signing reads secrets, so no other run starts that job. The second job fails those.
+  const { sign, refuse } = jobs("sign-app");
+  for (const event of ["push", "workflow_dispatch", "pull_request", "schedule"]) {
+    for (const ref of [main, ...others]) {
+      const allowed = ref === main && (event === "push" || event === "workflow_dispatch");
+      assert.equal(runs(sign.if, event, ref), allowed);
+      assert.equal(runs(refuse.if, event, ref), !allowed);
+    }
+  }
+  const refused = spawnSync("bash", ["-e", "-c", refuse.steps[0].run ?? ""], { encoding: "utf8" });
+  assert.equal(refused.status, 1);
+  assert.match(refused.stdout, /^::error::Only a push to main or a manual run on main can sign an app/);
+});
+
+test("a manual run outside main or without the planner's policy is refused", (t) => {
+  const bundled = readFileSync(join(import.meta.dirname, "authority.json"));
+  const local = { GITHUB_REPOSITORY: "uinaf/recall", GITHUB_REPOSITORY_ID: "1504695109", POLICY: sha256(bundled),
+    GITHUB_WORKFLOW_REF: "uinaf/recall/.github/workflows/release.yml@refs/heads/main", GITHUB_REF: "refs/heads/main" };
+  const signer = "example/mill/.github/workflows/release.yml";
+  const grant = { repo: "example/mill", repositoryId: 42, track: "stable", workflow: "release.yml", operation: "publish", signer };
+  const external = { GITHUB_REPOSITORY: grant.repo, GITHUB_REPOSITORY_ID: "42", GITHUB_WORKFLOW_REF: `${signer}@refs/heads/main`,
+    GITHUB_REF: "refs/heads/main" };
+  for (const caller of [local, external]) {
+    const read = (event: string) => () => Buffer.from(JSON.stringify({ version: 1, grants: [{ ...grant, event }] }));
+    const manual = { ...caller, GITHUB_EVENT_NAME: "workflow_dispatch" };
+    const { pin } = trackPolicy(manual, read("workflow_dispatch"));
+    assert.equal(trackPolicy({ ...manual, EXPECTED_POLICY: pin }, read("workflow_dispatch")).pin, pin);
+    assert.throws(() => trackPolicy({ ...manual, EXPECTED_POLICY: "" }, read("workflow_dispatch")), /Pass the policy output of plan-track/);
+    for (const ref of ["refs/heads/topic", "refs/tags/v1.0.0", "refs/tags/main"])
+      assert.throws(() => trackPolicy({ ...manual, GITHUB_REF: ref }, read("workflow_dispatch")), /Only main can release/);
+    assert.throws(() => npmPolicy({ ...manual, TRACK_POLICY: "" }, read("workflow_dispatch")), /as track-policy/);
+  }
+  // A push from uinaf may still leave the policy out.
+  assert.equal(trackPolicy({ ...local, GITHUB_EVENT_NAME: "push", EXPECTED_POLICY: "" }, () => assert.fail()).pin, local.POLICY);
+  const cwd = scratch(t);
+  const run = spawnSync(process.execPath, [join(import.meta.dirname, "track-policy.ts")],
+    { cwd, encoding: "utf8", env: { ...local, GITHUB_EVENT_NAME: "workflow_dispatch", EXPECTED_POLICY: "" } });
+  assert.equal(run.status, 1);
+  assert.match(run.stdout, /^::error::Pass the policy output of plan-track to this workflow$/m);
 });
 
 test("combined npm jobs pin the bundled grants independently of the caller", (t) => {
@@ -516,7 +534,9 @@ function formulaPolicy(source: string, reviewSource: string) {
     assert(authority > notes && authority < steps.findIndex(step => step.run?.startsWith("node scripts/wax.ts formula")));
     assert.equal(steps[authority].env.EXPECTED_POLICY, "${{ inputs.policy }}");
     assert(notes > 0 && notes < steps.findIndex(step => step.run?.startsWith("node scripts/wax.ts formula")));
-    assert.equal(steps[notes].if, "github.event_name == 'push' || inputs.policy != ''");
+    // Only an isolated tap review has no binding.
+    for (const step of [steps[notes - 1], steps[notes], steps[authority]])
+      assert.equal(step.if, job === prepare ? "inputs.binding != ''" : undefined);
     assert.deepEqual(steps[notes].with, { "artifact-ids": "${{ inputs.notes-id }}", path: "payload", "merge-multiple": true });
   }
   const reviewJobs = field(load(reviewSource), "jobs");
@@ -667,7 +687,7 @@ test("formula callers stay within their authorized checkout, audit and signed de
       const other = destination === "uinaf/homebrew-tap" ? "uinaf/homebrew-wax-canary" : "uinaf/homebrew-tap";
       assert.equal(live(caller, { ...route, destination: other }), null);
       assert.equal(live(caller, { ...route, writer: "review" }), null);
-      assert.equal(live({ ...caller, event_name: "workflow_dispatch" }, route), null);
+      assert.deepEqual(live({ ...caller, event_name: "workflow_dispatch" }, route), { destination, tap, writer: destination });
     }
     if (review) {
       const foreign = repository.startsWith("altaywtf/") ? "uinaf/homebrew-wax-canary" : "altaywtf/homebrew-wax-canary";

@@ -43,7 +43,7 @@ struct Profile: Decodable {
     static func load() throws -> Profile {
         let repo = try required("GITHUB_REPOSITORY")
         let workflow = try required("GITHUB_WORKFLOW_REF")
-        guard try required("GITHUB_EVENT_NAME") == "push",
+        guard try ["push", "workflow_dispatch"].contains(required("GITHUB_EVENT_NAME")),
               try required("GITHUB_REF") == "refs/heads/main",
               workflow.hasPrefix("\(repo)/.github/workflows/"),
               workflow.hasSuffix("@refs/heads/main") else {

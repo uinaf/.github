@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
-import { trackPolicy } from "./track-policy.ts";
+import { annotate, trackPolicy } from "./track-policy.ts";
 
 const bundled = "sha256:0d8b4da1b8290339a68442801f0634d7ac444abafd6ed23b9ce2dcc5b1ca398d";
 
@@ -17,6 +17,8 @@ export function npmPolicy(env: NodeJS.ProcessEnv, readOwner: (path: string) => B
     assert.equal(matches.length, 1, "Missing or ambiguous track npm grant");
     return result;
   }
+  assert(env.GITHUB_EVENT_NAME !== "workflow_dispatch",
+    "A manual run can publish to npm only after its GitHub release. Pass the policy output of plan-track as track-policy");
   const { GITHUB_REPOSITORY: repo, GITHUB_REPOSITORY_ID: id, GITHUB_WORKFLOW_REF: caller } = env;
   assert(repo && /^[\w-]+\/[\w.-]+$/.test(repo));
   assert(id && /^[1-9]\d*$/.test(id));
@@ -46,8 +48,8 @@ export function npmPolicy(env: NodeJS.ProcessEnv, readOwner: (path: string) => B
 }
 
 if (import.meta.main) {
-  const { bytes, pin } = npmPolicy(process.env, path =>
-    execFileSync("gh", ["api", "--hostname", "github.com", "-H", "Accept: application/vnd.github.raw+json", path]));
+  const { bytes, pin } = annotate(() => npmPolicy(process.env, path =>
+    execFileSync("gh", ["api", "--hostname", "github.com", "-H", "Accept: application/vnd.github.raw+json", path])));
   assert(process.env.GITHUB_OUTPUT);
   writeFileSync("authority.json", bytes, { flag: "wx" });
   console.log(`npm policy: ${pin}`);
