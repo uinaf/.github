@@ -411,6 +411,25 @@ and copy [`.github/arbitre.yaml`](.github/arbitre.yaml) to repositories that
 run `arbitre` directly. List custom runner labels there under
 `self-hosted-runner.labels`.
 
+### Cross-repository work
+
+A repository's CI does only that repository's work. On every push and pull
+request the scan reads all workflows, actions and root task files, and the
+scripts they name. It fails when one of them checks out, clones, fetches,
+reads commits of, or dispatches workflows in another `altaywtf`, `uinaf` or
+`putdotio` repository. `uses:`, packages, images and releases pass.
+
+Put a real exception in `.github/cross-repo.txt`, one line for each file and
+repository. A line that no longer matches fails too:
+
+```text
+.github/workflows/sign.yml uinaf/app The signing key may only exist here
+```
+
+It can't see a repository name computed at run time, a script fetched at run
+time, a `GH_REPO` set apart from its command, or an Ansible `git` task. It reads
+fixed names assigned to a variable in the same file.
+
 ## Renovate
 
 Opt in to the shared [`renovate-config.json`](renovate-config.json):
