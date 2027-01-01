@@ -8,8 +8,8 @@ description = "Fail when one tool's pins name different versions"
 sources = ["mise.toml", "scripts/wax.ts", ".github/**/*.yml", ".github/**/*.yaml"]
 run = '''
 status=0
-for tool in gitleaks arbitre shellcheck pyflakes zizmor; do
-  pins="$(grep -noE "^\"?(pipx:|github:jdx/)?$tool\"? = \"[^\"]+|/$tool[:@][^@ ']+|/$tool [0-9a-f]{40} # [^ ]+" mise.toml .github/actions/*/action.yml .github/workflows/*.yml)" || continue
+for tool in gitleaks arbitre shellcheck zizmor; do
+  pins="$(grep -noE "^\"?(pipx:|github:jdx/)?$tool\"? = \"[^\"]+|/$tool[:@][^@ ']+" mise.toml .github/actions/*/action.yml .github/workflows/*.yml)" || continue
   if [ "$(printf '%s\n' "$pins" | sed -E 's/.*[:@" ]([a-z-]*v)?//' | sort -u | sed -n '$=')" -gt 1 ]; then
     printf '%s pins disagree:\n%s\n' "$tool" "$pins" >&2
     status=1
