@@ -337,6 +337,14 @@ test("only callers that ask for it release from a manual run, and only on main",
   assert.equal(runs(notice, "workflow_dispatch", main, {}), true);
   assert.equal(runs(notice, "workflow_dispatch", main, {}, "1.2.3"), false);
   assert.equal(runs(notice, "push", main, {}), false);
+  for (const name of ["check", "approve"]) {
+    const { if: gate } = job("approve-release", name);
+    for (const event of ["push", "workflow_dispatch"]) {
+      assert.equal(runs(gate, event, main, {}), true);
+      assert.equal(runs(gate, event, "refs/heads/topic", {}), false);
+    }
+    assert.equal(runs(gate, "pull_request", main, {}), false);
+  }
   for (const [workflow, name, input] of [["publish-track", "prepare", "policy"], ["publish-npm", "package", "track-policy"]]) {
     const { if: gate } = job(workflow, name);
     for (const pin of ["sha256:fixture", ""]) {

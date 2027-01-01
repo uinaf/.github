@@ -568,7 +568,8 @@ for approval would block every later run. The approval job cancels an older
 waiting run, so a newer merge replaces it.
 
 Approving an old run after a newer merge publishes nothing. The publisher sees
-that `main` has moved.
+that `main` has moved. A track with `onDemand` still publishes the approved
+commit, unless a newer release or tag exists.
 
 ```yaml
 jobs:
