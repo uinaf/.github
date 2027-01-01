@@ -92,11 +92,11 @@ try {
     GITHUB_EVENT_NAME: "push",
     GITHUB_OUTPUT: join(cwd, "canary-decision"),
     GITHUB_REPOSITORY: "uinaf/wax-canary-npm",
-    GITHUB_SHA: "b9338aa33d59f5e83b8a727c88a522c11c7bf82e",
-    SIGNER_SHA: "1ee55dc7e11d73c58852c4b95429ba832fc471e7",
-    PREVIOUS: "v0.2.0",
-    VERSION: "0.3.0",
-    DIGEST: "58da686258e2086d066789307ddda2b5a2b8298bc3149eed33423d2c870b76f726718aa59ca4ee7d05faaff5b3c923380ddf16ff2a935a4f4635d35cf3312136",
+    GITHUB_SHA: "3b22998e9f47879191624ca0ba63df6ffdab7701",
+    SIGNER_SHA: "256eefd9139c7d12c51c72d16e3616e06e17874f",
+    PREVIOUS: "v0.3.0",
+    VERSION: "0.4.0",
+    DIGEST: "39feff6f4a10dc436304937d8d72520bc405c02cc7bdb6a88f3e41e7c08f6a19595bd5a3cb0e29a8b5e259f12dc0942215af60abe9716244ad9641ecd0229e64",
   };
   await download("wax-canary-npm", npm.VERSION, npm.DIGEST);
   check(["decide-npm"], npm, true);

@@ -74,7 +74,7 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           persist-credentials: false
-      - uses: uinaf/wax/setup/pinned@1fea721284ba0ed5f5e8a681c15f1462508babd8 # Wax 1.7.0
+      - uses: uinaf/wax/setup/pinned@5cfc22526b5e506a1c4ad83afe33ad8e5c4be52f # Wax 1.8.0
       - if: inputs.binding != ''
         run: test "$NOTES_ID" -gt 0
         env:
