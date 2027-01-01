@@ -90,8 +90,11 @@ as `binding`, and the tested artifact’s
 finalization. Retry failed jobs in the original run to reuse those bytes.
 
 For Homebrew, pass `policy`, `notes-id`, the same inspected `binding` and `version` to
-`update-formula.yml` after the same `publish` job. External owners use
-`HOMEBREW_CLIENT_ID` for a federated App installed on their `homebrew-tap`.
+`update-formula.yml` after the same `publish` job. External owners set
+`HOMEBREW_CLIENT_ID` in the caller's `release` environment for an App with
+Contents write, installed only on their `homebrew-tap`. Organizations use
+federation. GitHub doesn't offer it to personal accounts, so they store
+`HOMEBREW_APP_PRIVATE_KEY` in that environment and map it under `secrets`.
 Its `verify.yml` must test pushes to `homebrew-candidate/**` before promotion.
 
 If an interrupted write left a protected tag or a partial draft, follow
