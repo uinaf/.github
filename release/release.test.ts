@@ -635,14 +635,17 @@ test("app writers use only their protected environment and scoped signing step",
   }
 });
 
-test("only release writers exchange OIDC for a tap-scoped token after staging", () => {
+test("only release writers get a tap-scoped token after staging, and only external formulas may use a key", () => {
   for (const kind of ["formula", "cask"]) {
     const source = readFileSync(join(import.meta.dirname, `../.github/workflows/update-${kind}.yml`), "utf8");
-    const workflow = load(source) as { on: { workflow_call: object }; jobs: Record<string, {
+    const workflow = load(source) as { on: { workflow_call: { secrets?: Record<string, { required: boolean }> } }; jobs: Record<string, {
       permissions: Record<string, string>; steps: { id: string; if: string; uses: string; run: string; with: Record<string, string>; env: Record<string, string> }[];
     }> };
-    assert(!("secrets" in workflow.on.workflow_call));
-    assert(!source.includes("secrets."));
+    const key = kind === "cask" ? "" : "${{ github.repository_owner != 'uinaf' && secrets.HOMEBREW_APP_PRIVATE_KEY || '' }}";
+    const { secrets = {} } = workflow.on.workflow_call;
+    assert.deepEqual(Object.keys(secrets), key ? ["HOMEBREW_APP_PRIVATE_KEY"] : []);
+    if (key) assert.equal(secrets.HOMEBREW_APP_PRIVATE_KEY.required, false);
+    assert.equal(source.split("secrets.").length - 1, key ? 1 : 0);
     for (const [name, job] of Object.entries(workflow.jobs))
       assert.equal(job.permissions["id-token"], name === "write" ? "write" : undefined);
     const [stage, token, candidate, push, promote, readback, cleanup] = workflow.jobs.write.steps.slice(-7);
@@ -655,7 +658,7 @@ test("only release writers exchange OIDC for a tap-scoped token after staging", 
     assert.deepEqual(token.with, {
       "client-id": kind === "cask" ? "${{ vars.UINAF_HOMEBREW_CLIENT_ID }}"
         : "${{ github.repository_owner == 'uinaf' && vars.UINAF_HOMEBREW_CLIENT_ID || vars.HOMEBREW_CLIENT_ID }}",
-      "private-key": "", owner: kind === "cask" ? "uinaf" : "${{ github.repository_owner }}",
+      "private-key": key, owner: kind === "cask" ? "uinaf" : "${{ github.repository_owner }}",
       repositories: kind === "cask" ? "homebrew-tap"
         : "${{ needs.prepare.outputs.destination == 'uinaf/homebrew-wax-canary' && 'homebrew-wax-canary' || 'homebrew-tap' }}",
       "permission-contents": "write",
