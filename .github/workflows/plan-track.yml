@@ -59,7 +59,7 @@ jobs:
         run: node tools/release/track-policy.ts
         env:
           GH_TOKEN: ${{ github.token }}
-          POLICY: sha256:6b9c69c0abbd4cd6b16c8c9d6429a2c8b7648c2ac013ca9c07f5fa0e93ec5071
+          POLICY: sha256:e649566962b88ae02e83ec1185b89477aed0dcc7454b413c790580beb20349c7
       - id: npm-authority
         if: ${{ inputs.npm }}
         run: node tools/release/npm-policy.ts

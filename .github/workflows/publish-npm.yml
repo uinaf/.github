@@ -116,7 +116,7 @@ jobs:
         run: node tools/release/npm-policy.ts
         env:
           GH_TOKEN: ${{ github.token }}
-          POLICY: &track-pin sha256:6b9c69c0abbd4cd6b16c8c9d6429a2c8b7648c2ac013ca9c07f5fa0e93ec5071
+          POLICY: &track-pin sha256:e649566962b88ae02e83ec1185b89477aed0dcc7454b413c790580beb20349c7
           TRACK_POLICY: ${{ inputs.track-policy }}
           PLANNED_POLICY: ${{ inputs.policy }}
       - if: inputs.track-policy == '' && inputs.policy == ''

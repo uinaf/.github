@@ -72,6 +72,20 @@
       "path": "Formula/recall.rb"
     },
     {
+      "repo": "uinaf/setright",
+      "repositoryId": 1513822289,
+      "track": "stable",
+      "workflow": "release.yml",
+      "event": "workflow_dispatch",
+      "signer": "uinaf/setright/.github/workflows/release.yml",
+      "operation": "publish",
+      "package": "",
+      "destination": "",
+      "target": "",
+      "targetId": 0,
+      "path": ""
+    },
+    {
       "repo": "uinaf/slopwake",
       "repositoryId": 1330848886,
       "track": "stable",
