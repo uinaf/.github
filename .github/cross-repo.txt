@@ -1,0 +1,3 @@
+# path owner/repository reason
+.github/workflows/review-formula.yml uinaf/homebrew-wax-canary Proves that a formula review rejects another tap
+.github/workflows/review-formula.yml uinaf/homebrew-wax-canary-secondary Proves that a formula review rejects another tap

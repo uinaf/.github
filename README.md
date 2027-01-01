@@ -411,6 +411,25 @@ and copy [`.github/arbitre.yaml`](.github/arbitre.yaml) to repositories that
 run `arbitre` directly. List custom runner labels there under
 `self-hosted-runner.labels`.
 
+### Cross-repository work
+
+A repository's CI does only that repository's work. On every push and pull
+request the scan reads all workflows, actions and root task files, and the
+scripts they name. It fails when one of them checks out, clones, fetches,
+reads commits of, or dispatches workflows in another `altaywtf`, `uinaf` or
+`putdotio` repository. `uses:`, packages, images and releases pass.
+
+Put a real exception in `.github/cross-repo.txt`, one line for each file and
+repository. A line that no longer matches fails too:
+
+```text
+.github/workflows/sign.yml uinaf/app The signing key may only exist here
+```
+
+It can't see a repository name computed at run time, a script fetched at run
+time, a `GH_REPO` set apart from its command, or an Ansible `git` task. It reads
+fixed names assigned to a variable in the same file.
+
 ## Renovate
 
 Opt in to the shared [`renovate-config.json`](renovate-config.json):
@@ -766,18 +785,6 @@ supported.
   Without `-vv`, `codesign` accepts a broken designated requirement.
 - Attest the final archives on every platform with
   [`actions/attest`](https://github.com/actions/attest).
-
-### Sign the dotfiles CLI
-
-Run [Sign dotfiles](.github/workflows/sign-dotfiles.yml) from `main` as
-`altaywtf` with the full commit at both `main` and `verified` in
-`altaywtf/dotfiles`. A separate runner builds and tests that revision.
-Keep the Apple credentials in the `dotfiles-signing` environment on `main`
-only. The signing job checks the same run's artifact ID, digest and arm64
-executable header before using `dev.uinaf.dotfiles`.
-
-Use the signed archive only after the macOS verification and attestation
-job passes. The workflow does not publish a release.
 
 ## Changed paths
 

@@ -5,6 +5,8 @@ description: >-
   the base branch, on workflow_dispatch full history; every other event passes
   through. Gitleaks runs on private repositories. Arbitre and Zizmor run
   when the range changes workflows, action metadata, or their configuration.
+  On push and pull_request it also reads the whole tree and fails when CI does
+  another of our repositories' work.
 inputs:
   gitleaks:
     description: >-
@@ -107,3 +109,8 @@ runs:
             macOS-X64 zizmorcore/zizmor@v1.33.1 'zizmor-x86_64-apple-darwin.tar.gz' sha256:8b609d38243c6dd6ddd29bf93d02d886eb507383fe4735b1cde73e66e4de4f29)"
           "$zizmor" $ZIZMOR_ARGS .
         fi
+    # A mise shim named python3 would read the caller's tool versions.
+    - name: Keep CI to this repository's work
+      if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'pull_request') }}
+      shell: bash
+      run: /usr/bin/python3 -I "$GITHUB_ACTION_PATH/cross-repo.py"
