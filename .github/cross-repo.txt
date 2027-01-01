@@ -1,5 +1,3 @@
 # path owner/repository reason
 .github/workflows/review-formula.yml uinaf/homebrew-wax-canary Proves that a formula review rejects another tap
 .github/workflows/review-formula.yml uinaf/homebrew-wax-canary-secondary Proves that a formula review rejects another tap
-.github/workflows/sign-dotfiles.yml altaywtf/dotfiles The signing key may only exist here, so the revision is built here
-.github/workflows/sign-dotfiles.yml uinaf/wax Checks the signature on a Mac, and Wax releases no Mac binary yet
