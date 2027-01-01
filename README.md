@@ -30,7 +30,8 @@ uses: uinaf/.github/.github/actions/scan@<sha> # vX.Y.Z
 ### Wax setup
 
 Release planning, CLI and npm publication, and Homebrew updates use
-[Wax](https://github.com/uinaf/wax). Each Linux job
+[Wax](https://github.com/uinaf/wax) at the version pinned in
+[scripts/wax.ts](scripts/wax.ts). Each Linux job
 verifies the bundled archive and build provenance, then checks the signed
 release with GitHub before putting Wax on `PATH`. Callers need no setup step.
 Keep the live check in mind when diagnosing a GitHub outage.
@@ -246,8 +247,9 @@ version, tag and run commit to recreate `verified.json`.
   plan digest and draft creation response ID. Missing evidence requires investigation.
   Never move the tag, replace the draft or create a second release.
 - If publication finished, choose **Re-run failed jobs**. After a full rerun
-  blocks inspection, check the release from this repository with Node 26 and
-  an authenticated GitHub CLI. Use the original notes, tag and commit:
+  blocks inspection, check the release from this repository with the Node
+  version in [mise.toml](mise.toml) and an authenticated GitHub CLI. Use the
+  original notes, tag and commit:
 
 ```sh
 GITHUB_REPOSITORY=uinaf/.github GITHUB_SHA=82afc821f81e1d022a4e71f7eefe702917242687 \
@@ -324,7 +326,8 @@ to stop downstream jobs if the comparison fails. The default is a warning. The c
 supports the archive and checksum names [accepted by the publisher](#publish-cli-archives). The workflow
 checks the [pinned archive](scripts/wax.ts) and its provenance before use.
 
-To inspect a past release locally with Node 26 and an authenticated GitHub CLI:
+To inspect a past release locally with the Node version in [mise.toml](mise.toml)
+and an authenticated GitHub CLI:
 
 ```sh
 GITHUB_REPOSITORY=uinaf/recall GITHUB_SHA=a54eba31ccb35f6d009a358e5aa279612e0f7bff \
