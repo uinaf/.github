@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -118,6 +118,37 @@ test("formula checks bind each caller to its own tap and command", () => {
       assert.throws(() => formulaPath({ ...env, ...swap }), assert.AssertionError);
     }
   }
+});
+
+test("a manual release reads its formula from the owner grants and passes the binding to Wax", (t) => {
+  const root = scratch(t);
+  const repo = "example/mill";
+  const workflow = `${repo}/.github/workflows/release.yml`;
+  const grant = (operation: string, event: string) => ({
+    repo, repositoryId: 42, track: "stable", workflow: "release.yml", event, signer: workflow, operation,
+    ...(operation === "formula" && { target: "example/homebrew-tap", targetId: 24, path: "Formula/mill.rb" }),
+  });
+  const grants = (event: string) => JSON.stringify({ version: 1, grants: [grant("publish", event), grant("formula", event)] });
+  writeFileSync(join(root, "gh"), '#!/bin/sh\ncat "$OWNER"\n', { mode: 0o755 });
+  writeFileSync(join(root, "wax"), '#!/bin/sh\necho "$@"\ncat binding.json notes.md\n', { mode: 0o755 });
+  mkdirSync(join(root, "payload"));
+  for (const name of ["binding.json", "notes.md"]) writeFileSync(join(root, "payload", name), `${name}\n`);
+  const env = { PATH: `${root}:${process.env.PATH}`, OWNER: join(root, "owner.json"), GITHUB_REPOSITORY: repo,
+    GITHUB_REPOSITORY_OWNER: "example", GITHUB_REPOSITORY_ID: "42", GITHUB_WORKFLOW_REF: `${workflow}@refs/heads/main`,
+    TOOL: "mill", TAP: "example/tap", GITHUB_EVENT_NAME: "workflow_dispatch" };
+  const script = (name: string) => new URL(name, import.meta.url).href;
+  function path(event: string) {
+    writeFileSync(env.OWNER, grants(event));
+    const pin = `sha256:${createHash("sha256").update(grants(event)).digest("hex")}`;
+    return spawnSync(process.execPath, ["--input-type=module", "-e",
+      `import { formulaPath } from ${JSON.stringify(script("cask.ts"))}; console.log(formulaPath(process.env))`],
+      { cwd: root, encoding: "utf8", env: { ...env, EXPECTED_POLICY: pin } });
+  }
+  assert.equal(path("workflow_dispatch").stdout, "Formula/mill.rb\n");
+  assert.notEqual(path("push").status, 0);
+  const wax = spawnSync(process.execPath, [join(import.meta.dirname, "wax.ts"), "formula", "prepare"],
+    { cwd: root, encoding: "utf8", env: { ...env, POLICY: "pin", BINDING: "bound" } });
+  assert.equal(wax.stdout, "formula prepare pin bound\nbinding.json\nnotes.md\n", wax.stderr);
 });
 
 test("formula audit and installation use the reviewed bytes at the expected tap revision", (t) => {

@@ -26,7 +26,9 @@ export function trackPolicy(env: NodeJS.ProcessEnv, read: (path: string) => Buff
     assert(operations.size === grants.length && operations.has("publish") !== operations.has("empty"));
     for (const g of grants) {
       assert(Number.isSafeInteger(g.repositoryId) && String(g.repositoryId) === id);
-      assert.equal(g.event, "push");
+      // One track has one trigger. Casks need sign-app, which runs on pushes only.
+      assert.equal(g.event, grants[0].event, "All grants of a track need the same event");
+      assert(g.event === "push" || (g.event === "workflow_dispatch" && g.operation !== "cask"));
       assert(/^[\w-]+\.yml$/.test(g.workflow));
       const workflow: string = `${repo}/.github/workflows/${g.workflow}`;
       assert.equal(caller, `${workflow}@refs/heads/main`);

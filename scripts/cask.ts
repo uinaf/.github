@@ -44,7 +44,7 @@ function tapGit(root: string) {
 
 type Route = { repo: string; repositoryId: number; target: string; path: string; event: string; workflow: string };
 function routes(operation: "formula" | "cask") {
-  if (process.env.EXPECTED_POLICY && process.env.GITHUB_REPOSITORY_OWNER !== "uinaf" && process.env.GITHUB_EVENT_NAME === "push") {
+  if (process.env.EXPECTED_POLICY && process.env.GITHUB_REPOSITORY_OWNER !== "uinaf") {
     const { bytes } = trackPolicy(process.env, readOwner);
     return (JSON.parse(bytes.toString()).grants as (Route & { operation: string })[]).filter(g => g.operation === operation);
   }

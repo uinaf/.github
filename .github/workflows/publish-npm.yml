@@ -34,7 +34,9 @@ concurrency:
 
 jobs:
   package:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.track-policy != ''))
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:

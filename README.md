@@ -158,6 +158,47 @@ reply. Once the complete set matches, publish that draft with the tag as its
 title and the exact `notes.md` as its body. Re-run failed jobs to check the
 immutable release before updating Homebrew.
 
+### Release from a manual run
+
+A project can release when somebody starts its workflow instead of on a push:
+
+```sh
+gh workflow run release.yml --ref main
+```
+
+The run releases its own commit. Conventional Commits still give the version.
+This works for a GitHub release, an npm package delivered with `track-policy`
+and a Homebrew formula. Npm-only tracks, casks and `sign-app.yml` still need a push.
+
+1. Set `"onDemand": true` on the track in `wax.json`. See
+   [Wax's rules](https://github.com/uinaf/wax/blob/main/docs/reference.md#start-a-release-by-hand).
+2. Call `plan-track.yml` with `manual: true`. Without it, a manual run skips
+   the plan as before, so a manual CI run never releases.
+3. Pass the planner's `policy` to every publisher.
+4. In the owner grants, set `"event": "workflow_dispatch"` on all grants of
+   the track in one change. Pushes cannot release after that. Do this while
+   no release runs: a changed grant stops a running release.
+5. If the tap App uses workload federation, its policy must also accept
+   `workflow_dispatch` events for this caller. Otherwise the formula update
+   fails after the release is public.
+
+```yaml
+on:
+  workflow_dispatch:
+
+jobs:
+  plan:
+    permissions:
+      contents: read
+    uses: uinaf/.github/.github/workflows/plan-track.yml@<sha>
+    with:
+      manual: true
+```
+
+A run on another branch or on a tag fails. A run with nothing to release
+succeeds and says so in a notice. Serialize the whole workflow, so that a
+second run is planned after the first one.
+
 ## Update a CLI formula
 
 The [primary](https://github.com/uinaf/homebrew-wax-canary),
@@ -183,7 +224,7 @@ Isolated reviews call the read-only [formula audit](.github/workflows/audit-form
 The formula and cask writers use GitHub App workload federation. Set
 `UINAF_HOMEBREW_CLIENT_ID` in the caller's `release` environment. Restrict
 each policy to the calling repository, its release workflow file, pushes
-to `main` and the exact `release` environment node ID. For `job_workflow_ref`,
+to `main` (or [manual runs](#release-from-a-manual-run) on `main`) and the exact `release` environment node ID. For `job_workflow_ref`,
 choose **Matches** and use only the writer that caller needs:
 
 - Formula: `uinaf/.github/.github/workflows/update-formula.yml@*`

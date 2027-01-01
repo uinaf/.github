@@ -130,7 +130,8 @@ if (import.meta.main && process.argv[2] === "install-preview") {
     } else if (tap) {
       assert.equal(process.argv.length, 4);
       assert(process.argv[2] === "formula" || process.env.GITHUB_EVENT_NAME === "push");
-      if (process.env.GITHUB_EVENT_NAME === "push") {
+      // An isolated tap review has no binding.
+      if (process.env.GITHUB_EVENT_NAME === "push" || process.env.BINDING) {
         const { POLICY, BINDING } = process.env;
         assert(POLICY && BINDING);
         for (const file of ["notes.md", "binding.json"]) copyFileSync(join("payload", file), file);

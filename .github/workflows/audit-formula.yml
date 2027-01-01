@@ -27,11 +27,11 @@ on:
         required: true
         type: string
       notes-id:
-        description: Original planner artifact for a main push
+        description: Original planner artifact for a release
         required: true
         type: string
       binding:
-        description: Planner binding digest for a main push
+        description: Planner binding digest for a release
         required: true
         type: string
 
@@ -41,7 +41,8 @@ jobs:
   prepare:
     if: >-
       github.ref == 'refs/heads/main' &&
-      ((github.event_name == 'push' && github.repository_owner != 'uinaf' && inputs.policy != '') ||
+      (((github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+        github.repository_owner != 'uinaf' && inputs.policy != '') ||
        (((github.repository == 'uinaf/recall' && github.repository_id == '1504695109') ||
          (github.repository == 'uinaf/git-ship' && github.repository_id == '1504674175') ||
          (github.repository == 'uinaf/wax-canary' && github.repository_id == '1514157219')) &&
@@ -79,18 +80,18 @@ jobs:
           ref: ${{ job.workflow_sha }}
           persist-credentials: false
       - uses: uinaf/wax/setup/pinned@0b2a88b3e201ee4a6cc7c7c7a2ef71b21bd495cc # Wax 1.5.0
-      - if: github.event_name == 'push'
+      - if: github.event_name == 'push' || inputs.policy != ''
         run: test "$NOTES_ID" -gt 0
         env:
           NOTES_ID: ${{ inputs.notes-id }}
-      - if: github.event_name == 'push'
+      - if: github.event_name == 'push' || inputs.policy != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ inputs.notes-id }}
           path: payload
           merge-multiple: true
       - id: authority
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' || inputs.policy != ''
         run: node release/track-policy.ts
         env:
           EXPECTED_POLICY: ${{ inputs.policy }}
