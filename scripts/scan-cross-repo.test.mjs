@@ -67,7 +67,7 @@ test("fails on another repository's work", () => {
     ".github/workflows/verify.yml:8 checks out uinaf/two",
     ".github/workflows/verify.yml:5 clones or fetches uinaf/wax",
     ".github/workflows/verify.yml:6 downloads source of uinaf/zone",
-    ".gitmodules:2 clones or fetches uinaf/module",
+    ".gitmodules:2 has a submodule from uinaf/module",
     "trial/history.sh:1 reads or dispatches uinaf/logs",
   ]);
 });
@@ -81,6 +81,7 @@ test("passes this repository's work, pinned actions, packages, images and releas
       "      - run: gh release download v1 -R uinaf/wax",
       "      - run: gh api repos/uinaf/wax/releases/latest",
       "      - run: curl -L https://github.com/uinaf/wax/archive/refs/tags/v1.tar.gz",
+      "      - run: bash scripts/install.sh",
       "      - run: docker pull ghcr.io/uinaf/server@sha256:0",
       "      - run: git clone https://github.com/actions/checkout",
       "      # git clone https://github.com/uinaf/server",
@@ -88,6 +89,7 @@ test("passes this repository's work, pinned actions, packages, images and releas
       "      # repo=uinaf/old",
       "      - run: repo=uinaf/deploy; gh api repos/$repo/commits/main",
     ].join("\n"),
+    "scripts/install.sh": 'url=https://github.com/uinaf/wax/releases/download/v1/wax.tar.gz\ncurl -L "$url"\n',
     "scripts/local.sh": "git clone https://github.com/uinaf/server\n",
   });
   assert.equal(stdout, "cross-repo: ok\n");

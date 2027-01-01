@@ -13,7 +13,7 @@ API = r"(?:commits|git|branches|compare|contents|tarball|zipball|dispatches|acti
 RULES = [
     ("checks out", REPO),
     ("clones or fetches", rf"\bgit\b.*\b(?:clone|fetch|pull|ls-remote|remote|submodule)\b.*{HOST}"),
-    ("clones or fetches", rf"^\s*url\s*=\s*[^\s\"']*{HOST}"),
+    ("has a submodule from", rf"^\s*url\s*=\s*[^\s\"']*{HOST}"),
     ("clones or fetches", rf"\bgh\s+repo\s+(?:clone|sync)\s.*?{REPO}"),
     ("downloads source of", rf"raw\.githubusercontent\.com/{REPO}|github\.com/(?P<repo2>(?:{OWNERS})/[\w.-]+)/(?:archive/(?!refs/tags/)|raw/|tarball/|zipball/)"),
     ("downloads source of", rf"codeload\.github\.com/{REPO}/[\w.]+/(?!refs/tags/)"),
@@ -96,6 +96,8 @@ def main():
             for what, rule in RULES:
                 for match in (m for option in options for m in rule.finditer(option)):
                     if what == "checks out" and not (path.endswith((".yml", ".yaml")) and CHECKOUT.search(match.string)):
+                        continue
+                    if what == "has a submodule from" and path != ".gitmodules":
                         continue
                     found = match.groupdict()
                     repo = re.sub(r"(\.git|\.)$", "", (found["repo"] or found["repo2"]).lower())
