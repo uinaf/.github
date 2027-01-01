@@ -556,7 +556,7 @@ This example publishes a release without archives. With archives, pass
 A group releases two to fifty npm packages with one version, one tag and one
 GitHub release. Leave `package` empty in `wax.json` and list the names in
 `packages`. Use the `latest` track with prefix `v`, empty `assets`, and no
-`packageDirectory` or `initialVersion`. The owner grant lists the same names
+`packageDirectory`. The owner grant lists the same names
 in `packages`. The list order does not matter; Wax uploads dependencies first.
 
 Call `plan-track.yml` with `npm: true`. It uses the npm owner policy and
@@ -573,7 +573,9 @@ Compute the digest with:
 shasum -a 512 payload/SHA512SUMS | awk '{print $1}'
 ```
 
-Use `sha512sum` on Linux. `previous` may be empty for a first release.
+`previous` is empty for the first release of a repository. Follow
+[Wax's steps](https://github.com/uinaf/wax/blob/main/docs/reference.md#first-npm-release)
+before it: the owner creates every package on npm first.
 
 Pass the plan outputs and build outputs to `publish-npm.yml`:
 `policy`, `notes-id`, `package-id`, `binding`, `version`, `previous`,
@@ -584,7 +586,8 @@ files, then runs `wax prepare-npm`. Each upload runs in a job named
 `npm (PACKAGE)`, one package at a time, in dependency order. `inspect` and
 `github` run only after every upload succeeds.
 
-Add the approval job between the plan and the publisher. Use an approval
+Add the approval job between the build and the publisher, so that nobody is
+asked to approve a release that does not build. Use an approval
 environment different from `release`; see
 [Wait for approval before a release](#wait-for-approval-before-a-release).
 Do not add a workflow-level concurrency group that queues runs while the
@@ -641,7 +644,7 @@ jobs:
           if-no-files-found: error
 
   approve:
-    needs: plan
+    needs: [plan, build]
     if: needs.plan.outputs.version != ''
     permissions:
       actions: read

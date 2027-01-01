@@ -738,6 +738,9 @@ test("npm grants come from the caller's owner and stay fixed through publication
   assert.equal(result.pin, sha256(bytes));
   const writer = { ...env, EXPECTED_POLICY: result.pin };
   assert.deepEqual(npmPolicy(writer, () => bytes), result);
+  assert.throws(() => npmPolicy({ ...env, EXPECTED_POLICY: "" }, () => bytes), /policy changed/);
+  assert.deepEqual(npmPolicy({ ...env, PLANNED_POLICY: "" }, () => bytes), result);
+  assert.throws(() => npmPolicy({ ...env, PLANNED_POLICY: sha256(Buffer.from("other")) }, () => bytes), /policy changed/);
   const other = { ...grant, repo: "example/other", repositoryId: 4322, package: "@example/other" };
   assert.deepEqual(npmPolicy(writer, () => Buffer.from(JSON.stringify({version: 1, grants: [other, grant]}, null, 2))), result);
   assert.throws(() => npmPolicy(writer, () => Buffer.from(JSON.stringify({
@@ -818,8 +821,8 @@ function uploadCommand() {
   assert.deepEqual(upload, {
     name: "Publish tested npm archive",
     if: "steps.decide.outputs.state == 'eligible'",
-    run: 'npm publish "$FILE" --ignore-scripts --access public --provenance',
-    env: { FILE: "${{ steps.decide.outputs.file || './payload/package.tgz' }}" },
+    run: 'npm publish "./$FILE" --ignore-scripts --access public --provenance',
+    env: { FILE: "${{ steps.decide.outputs.file || 'payload/package.tgz' }}" },
   });
   return ["./payload/package.tgz", "--ignore-scripts", "--access", "public", "--provenance"];
 }

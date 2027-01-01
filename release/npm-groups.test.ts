@@ -161,7 +161,7 @@ function writeBin(dir: string, name: string, source: string) {
   writeFileSync(join(dir, name), source, { mode: 0o755 });
 }
 
-function fixture(t: TestContext, spec: { packages: typeof groupPackages; configNames?: string[]; single?: boolean }) {
+function fixture(t: TestContext, spec: { packages: typeof groupPackages; configNames?: string[]; single?: boolean; first?: boolean }) {
   const cwd = scratch(t);
   const bin = join(cwd, "bin");
   const state = join(cwd, "state");
@@ -179,12 +179,13 @@ function fixture(t: TestContext, spec: { packages: typeof groupPackages; configN
     tracks: [{
       name: "stable", prefix: "v", preset: "angular", patch: [], preOne: false, latest: true,
       title: "{tag}", notes: "commits", manifest: "", assets: [], destination: "", ...packageField,
+      ...(spec.first ? { initialVersion: VERSION } : {}),
     }],
   };
   const grant = {
     repo: REPO, repositoryId: 789, track: "stable", workflow: "release.yml", event: "push",
     signer: "uinaf/.github/.github/workflows/publish-npm.yml", operation: "npm", ...packageField,
-    destination: "", target: "", targetId: 0, path: "",
+    destination: "", target: "", targetId: 0, path: "", ...(spec.first ? { firstRelease: true } : {}),
   };
   const policyText = JSON.stringify({ version: 1, grants: [grant] });
   const configText = JSON.stringify(config);
@@ -212,7 +213,8 @@ if (url === "repos/" + repo.split("/")[0] + "/.github/contents/release/npm-autho
   print({ sha: process.env.GITHUB_SHA });
 } else if (url === "repos/" + repo + "/git/ref/heads/main") {
   print({ object: { sha: process.env.GITHUB_SHA } });
-} else if (url === "repos/" + repo + "/git/matching-refs/tags/v" + process.env.VERSION) {
+} else if (url === "repos/" + repo + "/git/matching-refs/tags/v" + process.env.VERSION ||
+  url === "repos/" + repo + "/tags?per_page=3" || url === "repos/" + repo + "/releases?per_page=2") {
   print([]);
 } else {
   console.error("Unexpected gh call: " + args.join(" "));
@@ -238,6 +240,9 @@ if (registry[name]) {
   const tarball = "https://registry.npmjs.org/" + name + "/-/" + base + "-" + process.env.VERSION + ".tgz";
   body = JSON.stringify({ "dist-tags": { latest: process.env.VERSION },
     versions: { [process.env.VERSION]: { dist: { integrity, tarball } } } });
+} else if (!process.env.PREVIOUS) {
+  const stage = "0.0.0-stage";
+  body = JSON.stringify({ "dist-tags": { latest: stage }, versions: { [stage]: {} }, time: { created: "t", modified: "t", [stage]: "t" } });
 } else {
   body = JSON.stringify({ "dist-tags": { latest: process.env.PREVIOUS.replace(/^v/, "") }, versions: {} });
 }
@@ -262,6 +267,11 @@ if (process.env.GH_TOKEN) {
   process.exit(1);
 }
 const file = args[1];
+// npm reads payload/x.tgz without ./ as a GitHub repository.
+if (!file.startsWith("./")) {
+  console.error("Not a local file: " + file);
+  process.exit(1);
+}
 const packages = JSON.parse(fs.readFileSync(path.join(state, "packages.json"), "utf8"));
 const entry = packages.find(p => path.normalize(p.file) === path.normalize(file));
 if (!entry) {
@@ -286,6 +296,7 @@ fs.appendFileSync(path.join(state, "uploads.jsonl"), JSON.stringify(args) + "\\n
   const bindingText = JSON.stringify({
     repo: REPO, sha: SHA, track: "stable", tag: `v${VERSION}`,
     configuration: sha256(Buffer.from(configText)), notes: notesDigest,
+    ...(spec.first ? { firstPolicy: sha256(Buffer.from(policyText)) } : {}),
   });
   writeFileSync(join(cwd, "plan/binding.json"), bindingText);
   const bindingDigest = sha256(Buffer.from(bindingText));
@@ -547,10 +558,19 @@ test("ready archives publish a group in dependency order with one upload each", 
     runNpm(f, pkg.jobOutputs, chain[i], `payload/${groupPackages[i].file}`);
   }
   const uploads = readFileSync(join(f.state, "uploads.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line));
-  assert.deepEqual(uploads.map(args => args[1]), groupPackages.map(p => `payload/${p.file}`));
+  assert.deepEqual(uploads.map(args => args[1]), groupPackages.map(p => `./payload/${p.file}`));
   assert.equal(uploads.length, 3);
   const registry = JSON.parse(readFileSync(join(f.state, "registry.json"), "utf8"));
   assert.deepEqual(Object.keys(registry).sort(), [...chain].sort());
+});
+
+test("ready archives publish a group for the first time without a previous version", waxTest, (t) => {
+  const f = fixture(t, { packages: groupPackages, configNames: [...chain].reverse(), first: true });
+  const pkg = runPackage(f, inputsFor(f, ""));
+  assert.equal(pkg.jobOutputs.previous, "");
+  for (let i = 0; i < chain.length; i++) runNpm(f, pkg.jobOutputs, chain[i], `payload/${groupPackages[i].file}`);
+  const uploads = readFileSync(join(f.state, "uploads.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line)[1]);
+  assert.deepEqual(uploads, groupPackages.map(p => `./payload/${p.file}`));
 });
 
 test("ready archives publish a single package with the same npm command", waxTest, (t) => {
@@ -667,7 +687,7 @@ test("publish-npm uploads a matrix and plan-track selects the npm policy", () =>
   assert.equal(project?.if, "inputs.track-policy == '' && inputs.policy == ''");
   const plan = pkg.steps?.find(s => s.run === "wax plan-track stable project");
   assert.equal(plan?.if, "inputs.track-policy == '' && inputs.policy == ''");
-  assert.equal(step(pkg, "authority").env?.EXPECTED_POLICY, "${{ inputs.policy }}");
+  assert.equal(step(pkg, "authority").env?.PLANNED_POLICY, "${{ inputs.policy }}");
   const prepare = step(pkg, "prepare");
   assert.equal(prepare.run, 'wax prepare-npm "$POLICY" "$BINDING"');
   assert.equal(pkg.outputs?.packages, "${{ steps.prepare.outputs.packages }}");
@@ -684,8 +704,8 @@ test("publish-npm uploads a matrix and plan-track selects the npm policy", () =>
   assert.deepEqual(npm.environment, { name: "release", deployment: false });
   assert.equal(step(npm, "decide").run, 'wax decide-npm "$POLICY" "$BINDING" "$PACKAGE"');
   assert.equal(step(npm, "decide").env?.PACKAGE, "${{ matrix.package }}");
-  assert.equal(step(npm, "Publish tested npm archive").run, 'npm publish "$FILE" --ignore-scripts --access public --provenance');
-  assert.equal(step(npm, "Publish tested npm archive").env?.FILE, "${{ steps.decide.outputs.file || './payload/package.tgz' }}");
+  assert.equal(step(npm, "Publish tested npm archive").run, 'npm publish "./$FILE" --ignore-scripts --access public --provenance');
+  assert.equal(step(npm, "Publish tested npm archive").env?.FILE, "${{ steps.decide.outputs.file || 'payload/package.tgz' }}");
   assert.deepEqual(wf.jobs.inspect.needs, ["package", "npm"]);
   assert.match(wf.jobs.inspect.if ?? "", /needs\.npm\.result == 'success'/);
   assert.deepEqual(wf.jobs.github.needs, ["package", "inspect"]);

@@ -115,7 +115,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           POLICY: &track-pin sha256:6b9c69c0abbd4cd6b16c8c9d6429a2c8b7648c2ac013ca9c07f5fa0e93ec5071
           TRACK_POLICY: ${{ inputs.track-policy }}
-          EXPECTED_POLICY: ${{ inputs.policy }}
+          PLANNED_POLICY: ${{ inputs.policy }}
       - if: inputs.track-policy == '' && inputs.policy == ''
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -278,9 +278,9 @@ jobs:
           PACKAGE: ${{ matrix.package }}
       - name: Publish tested npm archive
         if: steps.decide.outputs.state == 'eligible'
-        run: npm publish "$FILE" --ignore-scripts --access public --provenance
+        run: npm publish "./$FILE" --ignore-scripts --access public --provenance
         env:
-          FILE: ${{ steps.decide.outputs.file || './payload/package.tgz' }}
+          FILE: ${{ steps.decide.outputs.file || 'payload/package.tgz' }}
 
   inspect:
     needs: [package, npm]
