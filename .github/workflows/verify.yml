@@ -37,7 +37,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 26.15.1
+          node-version-file: mise.toml
           package-manager-cache: false
       - run: node scripts/wax-live.ts
         env:
@@ -74,7 +74,7 @@ jobs:
       - if: github.event_name == 'pull_request'
         uses: uinaf/wax/setup/pinned@9866f891f4dbb0eac1fb2260cd1608d710605fad # Wax 1.2.2
       - if: github.event_name == 'pull_request'
-        run: test "$(wax --version)" = "wax 1.2.2"
+        run: test "$(wax --version)" = "wax $(sed -n 's/^const version = "\([^"]*\)";$/\1/p' scripts/wax.ts)"
       - if: github.event_name == 'pull_request'
         run: npm test --prefix release
         env:

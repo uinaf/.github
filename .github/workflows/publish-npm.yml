@@ -51,12 +51,15 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           path: tools
-          sparse-checkout: release
+          sparse-checkout: |
+            /release/
+            /mise.toml
+          sparse-checkout-cone-mode: false
           persist-credentials: false
       - &node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "26.15.1"
+          node-version-file: tools/mise.toml
           package-manager-cache: false
       - id: authority
         run: node tools/release/npm-policy.ts
