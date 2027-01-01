@@ -495,6 +495,60 @@ or a mismatch. Never move the tag or rebuild under a reserved version.
 
 Keep the caller's workflow filename: npm trusted publishing checks it.
 
+## Wait for approval before a release
+
+Call [approve-release.yml](.github/workflows/approve-release.yml) between the
+plan and the publisher. Turn on **Required reviewers** for the approval
+environment. The workflow fails when the environment has no required reviewer.
+GitHub creates a missing environment without protection.
+Turn off **Allow administrators to bypass configured protection rules** if
+administrators must wait as well.
+
+Use a different environment from `release`. npm trusted publishing uses
+`release`. GitHub asks for approval again in every job that uses a protected
+environment.
+
+Do not use a workflow-level concurrency group that queues runs. A run waiting
+for approval would block every later run. The approval job cancels an older
+waiting run, so a newer merge replaces it.
+
+Approving an old run after a newer merge publishes nothing. The publisher sees
+that `main` has moved.
+
+```yaml
+jobs:
+  plan:
+    permissions:
+      contents: read
+    uses: uinaf/.github/.github/workflows/plan-track.yml@<sha>
+
+  approve:
+    needs: plan
+    if: needs.plan.outputs.version != ''
+    permissions:
+      actions: read
+      contents: read
+    uses: uinaf/.github/.github/workflows/approve-release.yml@<sha>
+    with:
+      environment: release-approval
+      version: ${{ needs.plan.outputs.version }}
+      notes-id: ${{ needs.plan.outputs.notes-id }}
+
+  publish:
+    needs: [plan, approve]
+    permissions:
+      actions: read
+      attestations: read
+      contents: write
+    uses: uinaf/.github/.github/workflows/publish-track.yml@<sha>
+    with:
+      notes-id: ${{ needs.plan.outputs.notes-id }}
+      binding: ${{ needs.plan.outputs.binding }}
+```
+
+This example publishes a release without archives. With archives, pass
+`artifact-id` too, as in [Publish CLI archives](#publish-cli-archives).
+
 ## Sign a macOS binary
 
 [`actions/sign-macos`](.github/actions/sign-macos/action.yml) signs a
