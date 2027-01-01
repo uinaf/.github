@@ -56,7 +56,6 @@
       "description": "Arbitre pins move in one PR on one release age, with the ShellCheck it runs",
       "matchPackageNames": [
         "jdx/arbitre",
-        "github:jdx/arbitre",
         "koalaman/shellcheck"
       ],
       "matchUpdateTypes": [
@@ -71,8 +70,7 @@
       "description": "Zizmor pins move in one PR on one release age",
       "matchPackageNames": [
         "ghcr.io/zizmorcore/zizmor",
-        "zizmorcore/zizmor",
-        "zizmor"
+        "zizmorcore/zizmor"
       ],
       "matchUpdateTypes": [
         "patch",

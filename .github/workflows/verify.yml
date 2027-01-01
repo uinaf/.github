@@ -51,16 +51,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Lint and audit shared workflows
-        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
-          install_args: github:jdx/arbitre node pipx:zizmor
+          install_args: node
       - run: mise run --force verify
-        env:
-          GH_TOKEN: ${{ github.token }}
       - name: Validate and resolve the shared Renovate preset
         run: npm ci && npm run verify
-      - uses: ./.github/actions/scan # zizmor: ignore[self-repository]
+      # A release runs this job too, and Zizmor's online audits can fail without a change.
+      - if: github.event_name == 'pull_request'
+        uses: ./.github/actions/scan # zizmor: ignore[self-repository]
 
   release:
     runs-on: ubuntu-26.04
