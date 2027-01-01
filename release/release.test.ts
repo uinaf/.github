@@ -1149,7 +1149,7 @@ test("a retry needs a same-run reservation and explicitly skipped npm writers", 
     } else {
       assert.equal(retry.status, 1);
       assert.match(retry.stderr, /npm publication is unconfirmed/);
-      if (scenario === "unknown") assert.match(retry.stderr, /Job history for attempt 1: HTTP 403/);
+      if (scenario === "unknown") assert.match(retry.stderr, /runs\/123\/attempts\/1\/jobs\S*: HTTP 403/);
       assert(!retry.events.includes("publish"));
     }
   }
