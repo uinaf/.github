@@ -495,6 +495,60 @@ or a mismatch. Never move the tag or rebuild under a reserved version.
 
 Keep the caller's workflow filename: npm trusted publishing checks it.
 
+## Wait for approval before a release
+
+Call [approve-release.yml](.github/workflows/approve-release.yml) between the
+plan and the publisher. Turn on **Required reviewers** for the approval
+environment. The workflow fails when the environment has no required reviewer.
+GitHub creates a missing environment without protection.
+
+Use a different environment from `release`. npm trusted publishing uses
+`release`. GitHub asks for approval again in every job that uses a protected
+environment.
+
+Do not use a workflow-level concurrency group that queues runs. A run waiting
+for approval would block every later run. The approval job cancels an older
+waiting run, so a newer merge replaces it.
+
+Approving an old run after a newer merge publishes nothing. The publisher sees
+that `main` has moved.
+
+```yaml
+jobs:
+  plan:
+    permissions:
+      contents: read
+    uses: uinaf/.github/.github/workflows/plan-track.yml@<sha>
+
+  approve:
+    needs: plan
+    if: needs.plan.outputs.version != ''
+    permissions: {}
+    uses: uinaf/.github/.github/workflows/approve-release.yml@<sha>
+    with:
+      environment: release-approval
+      version: ${{ needs.plan.outputs.version }}
+      notes-id: ${{ needs.plan.outputs.notes-id }}
+
+  release:
+    needs: [plan, approve]
+    if: needs.plan.outputs.version != ''
+    permissions:
+      contents: write
+      id-token: write
+    uses: uinaf/.github/.github/workflows/publish-npm.yml@<sha>
+    with:
+      track-policy: ${{ needs.plan.outputs.policy }}
+      notes-id: ${{ needs.plan.outputs.notes-id }}
+      version: ${{ needs.plan.outputs.version }}
+      previous: ${{ needs.plan.outputs.previous }}
+      notes-digest: ${{ needs.plan.outputs.notes-digest }}
+      binding: ${{ needs.plan.outputs.binding }}
+```
+
+Pass the tested archive inputs (`package-id` and `digest`) as described in
+[Release an npm package](#release-an-npm-package).
+
 ## Sign a macOS binary
 
 [`actions/sign-macos`](.github/actions/sign-macos/action.yml) signs a

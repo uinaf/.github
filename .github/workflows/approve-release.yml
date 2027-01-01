@@ -1,0 +1,72 @@
+name: Approve a release
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: Environment in the caller repository with required reviewers
+        type: string
+        required: true
+      version:
+        description: Release version to approve
+        type: string
+        required: true
+      notes-id:
+        description: Plan artifact ID containing notes.md for the reviewer
+        type: string
+
+permissions: {}
+
+jobs:
+  check:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: tools
+          sparse-checkout: |
+            /release/
+            /mise.toml
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: tools/mise.toml
+          package-manager-cache: false
+      - if: inputs.notes-id != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ inputs.notes-id }}
+          merge-multiple: true
+          path: plan
+      - run: node tools/release/approve-release.ts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ENVIRONMENT: ${{ inputs.environment }}
+          VERSION: ${{ inputs.version }}
+          NOTES_ID: ${{ inputs.notes-id }}
+
+  approve:
+    needs: check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions: {}
+    # This job writes nothing, so canceling a waiting run cannot leave a partial release.
+    concurrency:
+      group: approve-release-${{ github.repository }}
+      cancel-in-progress: true
+    environment:
+      name: ${{ inputs.environment }}
+      deployment: false
+    steps:
+      - run: echo "Approved $VERSION"
+        env:
+          VERSION: ${{ inputs.version }}
