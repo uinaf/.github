@@ -195,7 +195,8 @@ jobs:
         if: steps.prepare.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: package-${{ github.run_attempt }}
+          # Callers upload to the same run, where artifact names must be unique.
+          name: publish-npm-${{ github.run_attempt }}
           if-no-files-found: error
           path: payload
 

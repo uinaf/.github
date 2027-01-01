@@ -726,3 +726,19 @@ test("publish-npm uploads a matrix and plan-track selects the npm policy", () =>
   assert.equal(planTrack.jobs.plan.outputs?.policy,
     "${{ steps.authority.outputs.pin || steps.npm-authority.outputs.pin }}");
 });
+
+test("the README group example never reuses an artifact name of the shared workflows", () => {
+  const uploads = (source: string) => Object.values((load(source) as { jobs: Record<string, Job> }).jobs)
+    .flatMap(job => job.steps ?? [])
+    .filter(s => s.uses?.startsWith("actions/upload-artifact@"))
+    .map(s => String(s.with?.name));
+  const readme = readFileSync(join(import.meta.dirname, "../README.md"), "utf8");
+  const section = readme.slice(readme.indexOf("## Release a group of npm packages"));
+  const example = section.match(/```yaml\n(name: Release\n[\s\S]*?)```/);
+  assert(example, "Missing the group example");
+  const shared = ["plan-track", "publish-npm"].flatMap(name =>
+    uploads(readFileSync(join(import.meta.dirname, `../.github/workflows/${name}.yml`), "utf8")));
+  const names = [...uploads(example[1].replaceAll("<sha>", "a".repeat(40))), ...shared];
+  assert.equal(names.length, 3);
+  assert.equal(new Set(names).size, names.length, names.join(", "));
+});
