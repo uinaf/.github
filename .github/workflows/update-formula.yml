@@ -52,7 +52,7 @@ jobs:
     env:
       TAP_REPOSITORY: ${{ needs.prepare.outputs.destination }}
       TAP_ID: ${{ needs.prepare.outputs.target-id }}
-      POLICY: &pin sha256:6b9c69c0abbd4cd6b16c8c9d6429a2c8b7648c2ac013ca9c07f5fa0e93ec5071
+      POLICY: &pin sha256:599f9cbe0a06ca87c634c755e49c82747e052c4bafb7ee5366da71e1e42411f1
       BINDING: ${{ inputs.binding }}
       VERSION: ${{ inputs.version }}
     environment:
