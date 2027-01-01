@@ -7,7 +7,7 @@
         "{'latest': $.\"dist-tags\".latest, 'releases': $each(versions, function($m, $v) { {'parent': $v, 'core': $substringAfter($m.dependencies.vite, 'npm:@voidzero-dev/vite-plus-core@'), 'vitest': $m.dependencies.vitest, 'oxlint': $replace($m.dependencies.oxlint, /^=/, ''), 'releaseTimestamp': $lookup($$.time, $v)} })}",
         "{'latest': latest, 'releases': releases[$exists($match(parent, /^\\d+\\.\\d+\\.\\d+$/)) and $exists($match(core, /^\\d+\\.\\d+\\.\\d+$/)) and $exists($match(vitest, /^\\d+\\.\\d+\\.\\d+$/)) and $exists(releaseTimestamp)]}",
         "($assert($count(releases[parent = $$.latest]) = 1, 'Vite+ latest must have exact stable component versions and a timestamp'); $)",
-        "($field := '{{{packageName}}}' = 'vite-plus' ? 'parent' : '{{{packageName}}}' = '@voidzero-dev/vite-plus-core' ? 'core' : '{{{packageName}}}' in ['oxlint', '@oxlint/plugins'] ? 'oxlint' : 'vitest'; $bundled := releases[$exists($match($lookup($, $field), /^\\d+\\.\\d+\\.\\d+$/))]; $assert($count($bundled[parent = $$.latest]) = 1, 'Vite+ latest must bundle an exact stable ' & $field & ' version'); {'tags': {'latest': $lookup($bundled[parent = $$.latest], $field)}, 'sourceUrl': $field = 'vitest' ? 'https://github.com/vitest-dev/vitest' : $field = 'oxlint' ? 'https://github.com/oxc-project/oxc' : 'https://github.com/voidzero-dev/vite-plus', 'releases': [$bundled.{'version': $lookup($, $field), 'releaseTimestamp': releaseTimestamp}]})"
+        "($field := '{{{packageName}}}' in ['oxlint', '@oxlint/plugins'] ? 'oxlint' : 'vitest'; $bundled := releases[$exists($match($lookup($, $field), /^\\d+\\.\\d+\\.\\d+$/))]; $assert($count($bundled[parent = $$.latest]) = 1, 'Vite+ latest must bundle an exact stable ' & $field & ' version'); {'tags': {'latest': $lookup($bundled[parent = $$.latest], $field)}, 'sourceUrl': $field = 'vitest' ? 'https://github.com/vitest-dev/vitest' : 'https://github.com/oxc-project/oxc', 'releases': [$bundled.{'version': $lookup($, $field), 'releaseTimestamp': releaseTimestamp}]})"
       ]
     }
   },
@@ -18,14 +18,23 @@
       "schedule": ["at any time"]
     },
     {
-      "description": "Keep the runner, core, coverage, Playwright provider, Oxlint and its plugin API on the versions bundled by Vite+.",
+      "description": "Vite+ and its core stay on npm: Renovate's security rules match only that datasource, so an override here would hold a security update for the weekly window.",
+      "matchPackageNames": [
+        "vite-plus",
+        "@voidzero-dev/vite-plus-core"
+      ],
+      "groupName": "vite-plus toolchain",
+      "separateMajorMinor": false,
+      "followTag": "latest",
+      "groupSlug": "vite-plus-toolchain"
+    },
+    {
+      "description": "Keep Vitest, coverage, Playwright provider, Oxlint and its plugin API on the versions bundled by Vite+.",
       "matchDatasources": [
         "npm",
         "custom.vite-plus-component"
       ],
       "matchPackageNames": [
-        "vite-plus",
-        "@voidzero-dev/vite-plus-core",
         "vitest",
         "@vitest/coverage-v8",
         "@vitest/coverage-istanbul",
