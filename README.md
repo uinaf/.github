@@ -474,8 +474,9 @@ Use the package repository's numeric ID, caller filename and the signer
 `uinaf/.github/.github/workflows/publish-npm.yml`. Pin the reusable workflow by
 full commit SHA in the caller. Before checking out project code, the package job
 pins the whole bundled policy for `uinaf` or just the selected grant for other
-owners. Jobs that recheck the policy stop on a digest mismatch. Only external
-owners can edit unrelated grants without changing that digest.
+owners. Jobs that recheck the policy stop on a digest mismatch. Edits to other
+packages can still land during a release: `uinaf` jobs read the policy from
+the pinned workflow commit, and external digests cover only the selected grant.
 
 Retain `binding.json`, `notes.md`, `authority.json`
 and the tested archives (`package.tgz`, or `SHA512SUMS` with its `.tgz`
@@ -594,10 +595,10 @@ Do not use a workflow-level concurrency group that queues runs. A run waiting
 for approval would block every later run. The approval job cancels an older
 waiting run, so a newer merge replaces it.
 
-This gate runs only on pushes to `main`. Approving a stale push publishes
-nothing once `main` moves. [Manual runs](#release-from-a-manual-run) skip
-this gate: `onDemand` publishes the selected commit unless a newer release
-or tag exists.
+This gate runs only on pushes to `main`. Leave it out for
+[manual runs](#release-from-a-manual-run). Approving a stale push publishes
+nothing once `main` moves, except on an `onDemand` track, which publishes
+the approved commit unless a newer release or tag exists.
 
 ```yaml
 jobs:
@@ -795,7 +796,8 @@ Map names to job outputs with
 
 On a merge push, [`actions/passed`](.github/actions/passed/action.yml) returns
 a JSON array of job names that passed on the same files in this workflow's
-latest PR run. Every job with that name must have passed. Forks, a PR head
+latest PR run. Every job with that name must have passed. Other events,
+no merged PR, no PR run, forks, a PR head
 missing the previous base, different files, failed lookups or more than 100
 jobs give `[]`, so nothing skips.
 
