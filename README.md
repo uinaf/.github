@@ -1,4 +1,4 @@
-![.github — default community health files for uinaf repositories.](https://uinaf.dev/og/banner/github-defaults.png)
+![.github — default community health files for uinaf repositories.](assets/banner.webp)
 
 # uinaf/.github
 
