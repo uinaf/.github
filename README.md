@@ -2,17 +2,16 @@
 
 # uinaf/.github
 
-Fallback community-health files and shared CI for uinaf repositories.
-Repository-local files take precedence.
+Shared CI and default [contributing](CONTRIBUTING.md) and [security](SECURITY.md)
+guidance for uinaf. Repository-local files take precedence.
+This guide covers `main`. Read the tagged commit for a specific pin.
+
+- **Check a change:** [scan](#scan), [changed paths](#changed-paths), [reuse passing jobs](#skip-jobs-that-already-passed), [Renovate](#renovate).
+- **Publish:** [CLI archives](#publish-cli-archives), [npm](#release-an-npm-package), [npm groups](#release-a-group-of-npm-packages), [Homebrew formulas](#update-a-cli-formula) or [casks](#update-an-app-cask).
+- **Control a release:** [manual runs](#release-from-a-manual-run), [approvals](#wait-for-approval-before-a-release), [workflow recovery](#recover-a-workflow-release).
+- **Sign or inspect:** [macOS apps](#sign-a-macos-app), [binaries](#sign-a-macos-binary), [CLI releases](#inspect-a-published-cli-release), [container tags](#check-container-tags).
 
 ## Pinning
-
-This repository publishes only its source and notes. Its [release workflow](.github/workflows/release.yml)
-passes the notes artifact ID and plan binding to the publisher. Inspection compares the
-original `WORKFLOW_NOTES` file with the release body and checks the signed commit.
-Wax must independently confirm the same release plan.
-Re-run failed jobs only. A full rerun on a tagged commit stops at planning.
-If publication stopped, [check the original run](#recover-a-workflow-release).
 
 A push to `main` with a releasable Conventional Commit tags a release. Pin
 every workflow and action here to that release's commit, with the tag as the
@@ -26,6 +25,8 @@ uses: uinaf/.github/.github/actions/scan@<sha> # vX.Y.Z
 - Removing an input, adding a required input, renaming an output, or changing
   a default that alters caller behavior ships as a major (`feat!:` or a
   `BREAKING CHANGE` footer). Majors need a human merge in each caller.
+- If publication stops, [recover the original run](#recover-a-workflow-release).
+  Re-run failed jobs only. A full rerun on a tagged commit stops at planning.
 
 ### Wax setup
 
@@ -61,14 +62,17 @@ check package visibility and access. Repeating inspection is safe.
 
 ### Configured tracks
 
-Declare the `stable` track in the project’s root `wax.json`. The shared
+**Grants.** Declare `stable` in the project's root `wax.json`. The shared
 workflow owner reviews the repository ID, caller workflow, operation and
-signer in [the publication grants](release/authority.json). Pin that file’s
-SHA-256 in [plan-track.yml](.github/workflows/plan-track.yml),
-[publish-track.yml](.github/workflows/publish-track.yml),
-[publish-npm.yml](.github/workflows/publish-npm.yml) and both tap workflows.
+signer in [the publication grants](release/authority.json). Pin that file's
+SHA-256 in [plan-track](.github/workflows/plan-track.yml),
+[publish-track](.github/workflows/publish-track.yml),
+[publish-npm](.github/workflows/publish-npm.yml),
+[audit-formula](.github/workflows/audit-formula.yml),
+[update-formula](.github/workflows/update-formula.yml) and
+[update-cask](.github/workflows/update-cask.yml).
 
-Call [plan-track.yml](.github/workflows/plan-track.yml) on a push to `main`
+**Plan and publish.** Call `plan-track.yml` on a push to `main`
 with `contents: read`. Skip builds when its `version` output is empty.
 When `version` is present, pass `notes-id` and `binding` from that job to
 `publish-track.yml` in a job named `publish`. Pass `artifact-id` for the
@@ -81,7 +85,7 @@ For projects outside the bundled grants, the owner reviews `release/authority.js
 in its `.github` repository on `main`. Pass the planner’s `policy` to each
 publisher. Each job reads the grants again and checks their digest.
 
-For a track with both archives and an npm package, test `package.tgz` with
+**Archives with npm.** Test `package.tgz` with
 `release/package.ts` before publication. Attest it and the native files in
 a separate caller job. After `publish` returns `complete`, call `publish-npm.yml`
 in `release` with the planner’s `policy` as `track-policy`, its `notes-id`,
@@ -90,31 +94,24 @@ as `binding`, and the tested artifact’s
 `package-id` and SHA-512 `digest`. This skips npm tag creation and GitHub
 finalization. Retry failed jobs in the original run to reuse those bytes.
 
-For Homebrew, pass `policy`, `notes-id`, the same inspected `binding` and `version` to
+**Homebrew.** Pass `policy`, `notes-id`, the same inspected `binding` and `version` to
 `update-formula.yml` after the same `publish` job. For an app, call
 [`update-cask.yml`](#update-an-app-cask). External owners set
 `HOMEBREW_CLIENT_ID` in the caller's `release` environment for an App with
 Contents write, installed only on their `homebrew-tap`. Organizations use
 federation. GitHub doesn't offer it to personal accounts, so they store
 `HOMEBREW_APP_PRIVATE_KEY` in that environment and map it under `secrets`.
-Its `verify.yml` must test pushes to `homebrew-candidate/**` before promotion.
+The tap's `verify.yml` must test pushes to `homebrew-candidate/**` before promotion.
 
 If an interrupted write left a protected tag or a partial draft, follow
 [Wax’s recovery procedure](https://github.com/uinaf/wax#move-past-an-interrupted-configured-release)
 before reserving the version in the owner grant. The planner checks public
 history. Only the protected writer checks private uploads.
 
-Wax plans CLI and npm releases from the full history and the latest immutable
-release. Keep `origin/main` and all tags available. The release tests compare
-Wax with [semantic-release](release/planner.fixture.ts). Set `WAX_PREVIEW` to
-the absolute path of the Wax executable. Run `npm ci --prefix release --ignore-scripts`
-and `npm run compare --prefix release`. The comparison requires the executable
-and reports its SHA-256 digest with the generated merge and planned version.
-To compare a different planner, set `WAX_PLANNER` to its absolute path.
-With only `WAX_PLANNER` set, `npm test --prefix release` runs the planner
-comparisons and skips the checks that require `WAX_PREVIEW`.
-
-Serialize release runs in `.github/workflows/release.yml`.
+**Build.** Keep `origin/main`, full history and all tags available. Wax plans
+CLI and npm releases from that history and the latest immutable release.
+Serialize release runs in `.github/workflows/release.yml` unless
+[waiting for approval](#wait-for-approval-before-a-release).
 Build and test without write access. Attest the tested archives in a separate job
 in the caller workflow. Enable immutable releases and protect version tags.
 Keep fewer than 4,999 visible releases so the draft fits in 50 pages.
@@ -129,7 +126,7 @@ It never checks out the caller. Run the [independent inspection](#inspect-a-publ
 a newer commit, the publisher returns `superseded`. Publication waits for the
 next eligible push. A push after that read can still leave the tag on the verified commit.
 
-Rerun failed jobs with the original artifact. After a possible write, the
+**Recovery.** Rerun failed jobs with the original artifact. After a possible write, the
 publisher can confirm a complete release. A reserved tag or partial draft
 requires inspection. Never delete a draft, move a tag or rebuild to retry.
 Even a setup failure in the writer makes retries read-only. If no tag or draft
@@ -160,15 +157,15 @@ immutable release before updating Homebrew.
 
 ### Release from a manual run
 
-A project can release when somebody starts its workflow instead of on a push:
+To release the run's own commit by hand:
 
 ```sh
 gh workflow run release.yml --ref main
 ```
 
-The run releases its own commit. Conventional Commits still give the version.
-This works for a GitHub release, a signed app, an npm package delivered with
-`track-policy`, a Homebrew formula and a cask. Npm-only tracks still need a push.
+Conventional Commits still determine the version. Manual runs support GitHub
+releases, signed apps, npm with `track-policy`, Homebrew formulas and casks.
+Npm-only tracks still need a push.
 
 1. Set `"onDemand": true` on the track in `wax.json`. See
    [Wax's rules](https://github.com/uinaf/wax/blob/main/docs/reference.md#start-a-release-by-hand).
@@ -225,7 +222,7 @@ the binding and verify the pinned grant. Grant `contents: read` and
 `attestations: read`. Release callers also grant `id-token: write`.
 Isolated reviews call the read-only [formula audit](.github/workflows/audit-formula.yml).
 
-The formula and cask writers use GitHub App workload federation. Set
+For `uinaf` formula and cask writers, use GitHub App workload federation. Set
 `UINAF_HOMEBREW_CLIENT_ID` in the caller's `release` environment. Restrict
 each policy to the calling repository, its release workflow file, pushes
 to `main` (or [manual runs](#release-from-a-manual-run) on `main`) and the exact `release` environment node ID. For `job_workflow_ref`,
@@ -275,8 +272,13 @@ under `HOME` that the uninstall must remove.
 
 ## Recover a workflow release
 
+This repository [publishes](.github/workflows/release.yml) only source and notes.
+The publisher takes the notes artifact ID and plan binding. Inspection checks
+the signed commit and compares the release body with the original `WORKFLOW_NOTES`
+file. Wax must independently confirm the same plan.
+
 For a configured release, retain the original `binding.json`, `notes.md`
-and `verified.json` by artifact ID. Compare their digests with the original
+and `verified.json` by artifact ID, along with `authority.json`. Compare their digests with the original
 job outputs and use the policy and binary from the same workflow revision.
 Never regenerate the binding or replace a missing plan to resume a draft.
 
@@ -343,9 +345,8 @@ push to `main` from `release.yml`. Build `unsigned.zip` with
 `ditto -c -k --keepParent slopwake.app unsigned.zip`. Check the
 [bundle layout](sign-app/Bundle.swift) when changing app resources.
 
-Grant `update-cask`
-`actions: read`, `contents: read`, `attestations: read` and `id-token: write`.
-Use the same federation setup as the CLI formula writer. Set `zapped` to
+Use the [cask permissions](#update-an-app-cask) and
+[formula writer federation setup](#update-a-cli-formula). Set `zapped` to
 `Library/Preferences/dev.uinaf.slopwake.plist`.
 
 Pass the signed artifact ID through installation, attestation and publication.
@@ -451,9 +452,9 @@ Sundays from 00:00 to 05:59 Istanbul time.
 Security alerts, Node and Python patch and minor updates, and initial pins
 can open at any time. Existing PRs can still rebase outside the window.
 
-The preset skips the release age for `@uinaf/*` and `@putdotio/*`. pnpm
-workspaces list the same scopes in `minimumReleaseAgeExclude`, or installs
-reject those updates for a day.
+Renovate waits one minute for `@uinaf/*` and `@putdotio/*` npm releases.
+In pnpm workspaces with a one-day minimum, list both scopes in
+`minimumReleaseAgeExclude` or installs reject those updates for a day.
 
 Vite+ repositories with explicit Vitest, `@vitest/*`, `oxlint`, or
 `@oxlint/plugins` pins extend `github>uinaf/.github:renovate-vite-plus`
@@ -471,9 +472,10 @@ For another organization, commit the same grant format to `release/npm-authority
 on `main` in its public `.github` repository. Restrict edits there to release owners.
 Use the package repository's numeric ID, caller filename and the signer
 `uinaf/.github/.github/workflows/publish-npm.yml`. Pin the reusable workflow by
-full commit SHA in the caller. The package job records the SHA-256 of the selected
-grant before checking out project code. Each later job reads the file independently
-and stops if that grant changed. Edits to other packages can land during a release.
+full commit SHA in the caller. Before checking out project code, the package job
+pins the whole bundled policy for `uinaf` or just the selected grant for other
+owners. Jobs that recheck the policy stop on a digest mismatch. Only external
+owners can edit unrelated grants without changing that digest.
 
 Retain `binding.json`, `notes.md`, `authority.json`
 and the tested archives (`package.tgz`, or `SHA512SUMS` with its `.tgz`
@@ -485,27 +487,29 @@ For a public Vite+ package with an existing immutable stable release, use
 scoped or unscoped name. Set `packageDirectory` for a workspace package,
 or omit it at the repository root. Configure npm trusted publishing for the caller
 file, the `release` environment and direct publication.
-Before it creates the tag, `publish-npm` asks npm for a publish token for
-every package. The check uses the same workflow and `release` environment as
-the upload. npm returns a token only when the package exists and a trusted
-publisher matches this repository, workflow file and environment. A missing
-or mistyped trusted publisher stops the release before anything is written.
-The check cannot prove that npm will accept the upload. A stage-only trusted
-publisher still returns a token, and npm checks the archive and its
-`repository.url` later. It also does not run for `track-policy` archive
-delivery. If the check fails, fix the trusted publisher on npmjs.com, then
-re-run failed jobs in the same run. Nothing was tagged or uploaded. A new
-trusted publisher expires after 2 days without a successful publish. Delete
-and recreate it if it expired.
-The package builds with `prepublishOnly` or `prepack`. A CLI can omit `exports`
+Keep the caller's filename: npm checks it.
+
+**Before tagging**, `publish-npm` requests a token for each package using
+the upload workflow and `release` environment. This check skips `track-policy`
+archive delivery. Each package must exist and its trusted publisher must match
+the repository, workflow file and environment. A token doesn't guarantee upload:
+stage-only publishers also get tokens, and npm checks the archive and
+`repository.url` later.
+
+If this check fails, nothing was tagged or uploaded. Fix the trusted publisher
+on npmjs.com and re-run failed jobs in the same run. A new trusted publisher
+expires after 2 days without a successful publish. Delete and recreate it if expired.
+
+**Packaging.** Define `prepublishOnly` or `prepack`. Both run if present.
+A CLI can omit `exports`
 if it declares `bin`. Every `exports` map must include a root export or at
 least one explicit subpath, even for a CLI. The install trial imports JavaScript
 and JSON, reads CSS and Markdown and checks each installed command's target
 and syntax. It rejects wildcard-only maps before `test:archive` runs.
-Use `test:archive` to check wildcards alongside explicit exports.
-For extra consumer checks, define a `test:archive` package script. It receives
-the absolute tarball path in the read-only build job. If it fails or changes
-the archive, publication stops.
+For wildcards alongside explicit exports or other consumer checks, define
+`test:archive`. It receives the absolute tarball path in the read-only build
+job. Failure or a changed archive stops publication.
+
 For a package with `bin`, provide `.github/test-installed.mjs` in the caller.
 Its default export runs only in the read-only packaging job. It receives the
 temporary consumer directory, a helper for running installed commands and
@@ -538,7 +542,7 @@ release:
   uses: uinaf/.github/.github/workflows/publish-npm.yml@<sha>
 ```
 
-Queue main pushes without cancellation. Keep the step names `Reserve npm tag`,
+**Retries.** Queue main pushes without cancellation. Keep the step names `Reserve npm tag`,
 `Publish tested npm archive` and `Finalize npm release`. The upload jobs are
 named `npm (PACKAGE)`. Wax uses the job and step names to check which writers
 skipped on earlier attempts. If publication stops after tagging,
@@ -552,12 +556,14 @@ without resending the tarball. The same rule applies to attempts 10 and up
 when the tag already exists. If the version stays
 absent, stop. Give a maintainer the original run, artifact ID, digest and tag.
 Check the npm publication history before deciding whether the upload ever started.
-Before creating the GitHub release, [Wax](https://github.com/uinaf/wax)
+
+**Finalization.** Before creating the GitHub release, [Wax](https://github.com/uinaf/wax)
 downloads the registry tarball and compares it with the tested archive.
 It checks npm's signed provenance against the caller commit and pinned workflow.
 `finalize-npm` checks the planner’s notes digest before writing. It compares
 the immutable GitHub release body with the original notes on every attempt.
-If the pinned inspector cannot finish, preserve the original artifact and
+
+**Manual inspection.** If the pinned inspector cannot finish, preserve the original artifact and
 release notes. Check the tag target against the run commit. For manual inspection,
 put the artifact’s `authority.json` in the working directory beside `payload/`.
 Check its SHA-256 against the `npm policy: sha256:…` line from the original tag
@@ -570,8 +576,6 @@ Only after it returns `complete`, check for an existing GitHub release or draft.
 If neither exists, a maintainer can publish the original notes on the existing
 tag and verify the result with `gh release verify`. Stop on missing evidence
 or a mismatch. Never move the tag or rebuild under a reserved version.
-
-Keep the caller's workflow filename: npm trusted publishing checks it.
 
 ## Wait for approval before a release
 
@@ -590,9 +594,10 @@ Do not use a workflow-level concurrency group that queues runs. A run waiting
 for approval would block every later run. The approval job cancels an older
 waiting run, so a newer merge replaces it.
 
-Approving an old run after a newer merge publishes nothing. The publisher sees
-that `main` has moved. A track with `onDemand` still publishes the approved
-commit, unless a newer release or tag exists.
+This gate runs only on pushes to `main`. Approving a stale push publishes
+nothing once `main` moves. [Manual runs](#release-from-a-manual-run) skip
+this gate: `onDemand` publishes the selected commit unless a newer release
+or tag exists.
 
 ```yaml
 jobs:
@@ -632,7 +637,7 @@ This example publishes a release without archives. With archives, pass
 
 A group releases two to fifty npm packages with one version, one tag and one
 GitHub release. Leave `package` empty in `wax.json` and list the names in
-`packages`. Use the `latest` track with prefix `v`, empty `assets`, and no
+`packages`. Set `latest: true` on `stable` with prefix `v`, empty `assets`, and no
 `packageDirectory`. The owner grant lists the same names
 in `packages`. The list order does not matter; Wax uploads dependencies first.
 
@@ -644,11 +649,7 @@ lowercase hex SHA-512 of `payload/SHA512SUMS`. Upload the contents of
 `payload/` as an artifact. For one package, use `payload/package.tgz` and set
 `digest` to its SHA-512 hash instead.
 
-Compute the digest with:
-
-```sh
-shasum -a 512 payload/SHA512SUMS | awk '{print $1}'
-```
+For a group, compute the digest with `shasum -a 512 payload/SHA512SUMS | awk '{print $1}'`.
 
 `previous` is empty for the first release of a repository. Follow
 [Wax's steps](https://github.com/uinaf/wax/blob/main/docs/reference.md#first-npm-release)
@@ -664,15 +665,11 @@ npm for a publish token for every package. Each upload runs in a job named
 `npm (PACKAGE)`, one package at a time, in dependency order. `inspect` and
 `github` run only after every upload succeeds.
 
-Add the approval job between the build and the publisher, so that nobody is
-asked to approve a release that does not build. Use an approval
-environment different from `release`; see
-[Wait for approval before a release](#wait-for-approval-before-a-release).
-Do not add a workflow-level concurrency group that queues runs while the
-approval job waits. A waiting run would block every later run. `publish-npm`
-queues its own work without cancellation. Without the approval job, queue
-main pushes with a workflow-level concurrency group (`cancel-in-progress:
-false`, `queue: max`).
+Request [approval](#wait-for-approval-before-a-release) only after a successful
+build and before publication. Use a separate environment from `release`.
+Never queue the whole workflow while waiting: that blocks later runs.
+`publish-npm` queues its own work without cancellation. Without approval,
+queue main pushes at workflow level (`cancel-in-progress: false`, `queue: max`).
 
 ```yaml
 name: Release
@@ -751,9 +748,8 @@ jobs:
       digest: ${{ needs.build.outputs.digest }}
 ```
 
-Replace `pnpm run pack:npm` with your pack command. It must write the archives
-to `payload/` with the planned version. For one package, write
-`payload/package.tgz` and compute `digest` from that file instead.
+Replace `pnpm run pack:npm` with your command to write the archives to
+`payload/` with the planned version.
 
 ## Sign a macOS binary
 
@@ -789,15 +785,19 @@ supported.
 ## Changed paths
 
 [`actions/changes`](.github/actions/changes/action.yml) takes inline filters
-and returns matched names as a JSON array. Private callers set
-`full-history: "true"`. Map names to job outputs with
+and returns matched names as a JSON array. Grant `pull-requests: read`.
+Outside PRs, also grant `contents: read`; private callers need
+`full-history: "true"` because checkout saves no credentials for later fetches.
+Map names to job outputs with
 `contains(fromJSON(...), 'name')` so `if:` conditions stay boolean.
 
 ## Skip jobs that already passed
 
-[`actions/passed`](.github/actions/passed/action.yml) runs on the push that
-merges a pull request. It returns the names of this workflow's jobs that passed
-there on the same files, as a JSON array:
+On a merge push, [`actions/passed`](.github/actions/passed/action.yml) returns
+a JSON array of job names that passed on the same files in this workflow's
+latest PR run. Every job with that name must have passed. Forks, a PR head
+missing the previous base, different files, failed lookups or more than 100
+jobs give `[]`, so nothing skips.
 
 ```yaml
 permissions:
@@ -822,16 +822,19 @@ steps:
 ## Verify
 
 ```bash
-mise run verify          # changed workflows
+mise run verify          # tool pins and unstaged diff whitespace
 mise run --force verify  # before handoff
-npm run verify           # Renovate preset
+npm ci
+npm run verify           # Renovate presets, script types and tests
 ```
 
-Land changes through a pull request so
-[`.github/workflows/verify.yml`](.github/workflows/verify.yml) runs the
-workflow and preset checks before
-[`.github/workflows/release.yml`](.github/workflows/release.yml) publishes a
-release.
+Land changes by pull request for [workflow and preset checks](.github/workflows/verify.yml)
+before [publication](.github/workflows/release.yml).
 
-This README describes `main`; read the tagged commit for a given pin's
-contract.
+To compare Wax with [semantic-release](release/planner.fixture.ts), set
+`WAX_PREVIEW` to the Wax executable's absolute path. Run
+`npm ci --prefix release --ignore-scripts` and `npm run compare --prefix release`.
+The comparison requires that executable and reports its SHA-256 digest,
+generated merge and planned version. Set `WAX_PLANNER` to another planner's
+absolute path to compare it. With only `WAX_PLANNER` set, `npm test --prefix release`
+runs planner comparisons and skips checks requiring `WAX_PREVIEW`.
